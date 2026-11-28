@@ -2,11 +2,16 @@ import { createRoot } from 'react-dom/client';
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import App from './App.tsx';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import './index.css';
 import { supabase } from './utils/supabaseClient';
 import { isZunoNativeContainer } from './utils/authRedirect';
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <AppErrorBoundary>
+    <App />
+  </AppErrorBoundary>
+);
 
 async function handleNativeAuthUrl(rawUrl: string): Promise<void> {
   if (!supabase) return;
