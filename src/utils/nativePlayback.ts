@@ -36,7 +36,7 @@ export interface NativeResolvedAudioStream {
   mimeType: string;
   bitrate: number;
   userAgent: string;
-  requestHeaders: Record<string, string>;
+  requestHeaders?: Record<string, string>;
   expiresAtMs?: number;
 }
 
