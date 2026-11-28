@@ -362,7 +362,13 @@ export default function App() {
       addedAt: Date.now(),
     };
 
-    setYoutubeMusicTracks((previous) => mergeCatalogItems([cachedTrack], previous));
+    setYoutubeMusicTracks((previous) => {
+      const previousTrack = previous.find((track) => track.id === snapshot.id);
+      const nextTrack = completed
+        ? cachedTrack
+        : { ...cachedTrack, audioUrl: previousTrack?.audioUrl };
+      return mergeCatalogItems([nextTrack], previous);
+    });
     setOfflineCatalogTracks((previous) => completed
       ? mergeCatalogItems([cachedTrack], previous)
       : previous.filter((track) => track.id !== snapshot.id));
