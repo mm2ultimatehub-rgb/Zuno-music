@@ -829,6 +829,8 @@ public final class ZunoPlaybackPlugin extends Plugin {
         ZunoPlaybackService service = ZunoPlaybackService.getInstance();
         ExoPlayer player = service == null ? null : service.getPlayer();
         JSObject state = new JSObject();
+        state.put("isServiceCreated", service != null);
+        state.put("hasPlayer", player != null);
         state.put("isPlaying", player != null && player.isPlaying());
         state.put("playWhenReady", player != null && player.getPlayWhenReady());
         state.put("isLoading", player != null && player.isLoading());

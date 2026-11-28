@@ -71,13 +71,13 @@ function iterableItems(value: unknown): unknown[] {
  * localised response layouts where youtubei.js does not populate response.songs.
  */
 function collectMusicItems(root: unknown, acceptedTypes: Set<string>): RawMusicItem[] {
-  // YouTube's home response can contain a very large, deeply nested renderer tree.
-  // Bound both the traversal depth and work so a malformed response cannot stall
-  // or exhaust the Android WebView during application startup.
-  const MAX_RESULTS = 260;
-  const MAX_VISITED_NODES = 16_000;
-  const MAX_CHILDREN_PER_NODE = 256;
-  const MAX_DEPTH = 40;
+  // Keep the traversal stack proportional to depth, not the width of the
+  // YouTube response. Pushing every child of every node can otherwise queue
+  // millions of references and exhaust the Android WebView heap.
+  const MAX_RESULTS = 180;
+  const MAX_VISITED_NODES = 8_000;
+  const MAX_CHILDREN_PER_NODE = 64;
+  const MAX_DEPTH = 32;
   const results: RawMusicItem[] = [];
   const visited = new WeakSet<object>();
   const added = new WeakSet<object>();
@@ -105,7 +105,8 @@ function collectMusicItems(root: unknown, acceptedTypes: Set<string>): RawMusicI
     if (!memo?.getType || results.length >= MAX_RESULTS) continue;
     try {
       const memoItems = memo.getType(YTNodes.MusicResponsiveListItem, YTNodes.MusicTwoRowItem);
-      for (let index = 0; index < Math.min(memoItems.length, MAX_RESULTS); index += 1) {
+      const count = Math.min(memoItems.length, MAX_RESULTS);
+      for (let index = 0; index < count; index += 1) {
         addCandidate(memoItems[index]);
         if (results.length >= MAX_RESULTS) break;
       }
@@ -114,40 +115,45 @@ function collectMusicItems(root: unknown, acceptedTypes: Set<string>): RawMusicI
     }
   }
 
-  const stack: Array<{ value: unknown; depth: number }> = [{ value: root, depth: 0 }];
+  type TraversalFrame = { children: unknown[]; index: number; depth: number };
+  const getChildren = (value: object): unknown[] => {
+    try {
+      if (Array.isArray(value)) return value.slice(0, MAX_CHILDREN_PER_NODE);
+      const record = value as Record<string, unknown>;
+      return Object.keys(record)
+        .slice(0, MAX_CHILDREN_PER_NODE)
+        .map((key) => record[key]);
+    } catch {
+      return [];
+    }
+  };
+
+  const stack: TraversalFrame[] = [{ children: [root], index: 0, depth: 0 }];
   let visitedNodes = 0;
   while (
     stack.length > 0
     && visitedNodes < MAX_VISITED_NODES
     && results.length < MAX_RESULTS
   ) {
-    const current = stack.pop();
-    if (!current || current.depth > MAX_DEPTH) continue;
-    const value = current.value;
-    if (!value || typeof value !== 'object' || visited.has(value)) continue;
+    const frame = stack[stack.length - 1];
+    if (frame.index >= frame.children.length) {
+      stack.pop();
+      continue;
+    }
 
+    const value = frame.children[frame.index++];
+    if (!value || typeof value !== 'object' || visited.has(value)) continue;
     visited.add(value);
     visitedNodes += 1;
     addCandidate(value);
 
-    let children: unknown[] = [];
-    try {
-      children = Array.isArray(value)
-        ? value
-        : Object.values(value as Record<string, unknown>);
-    } catch {
-      continue;
-    }
-
-    const childCount = Math.min(children.length, MAX_CHILDREN_PER_NODE);
-    for (let index = childCount - 1; index >= 0; index -= 1) {
-      const child = children[index];
-      if (child && typeof child === 'object') {
-        stack.push({ value: child, depth: current.depth + 1 });
+    if (frame.depth < MAX_DEPTH && results.length < MAX_RESULTS) {
+      const children = getChildren(value);
+      if (children.length > 0) {
+        stack.push({ children, index: 0, depth: frame.depth + 1 });
       }
     }
   }
-
   return results;
 }
 
@@ -390,7 +396,6 @@ const PLAYBACK_CLIENTS: PlaybackClientCandidate[] = [
   { clientType: ClientType.WEB, label: 'WEB' },
   { clientType: ClientType.MWEB, label: 'MWEB' },
   { clientType: ClientType.WEB_CREATOR, label: 'WEB_CREATOR' },
-  { clientType: ClientType.ANDROID_MUSIC, label: 'ANDROID_MUSIC' },
   { clientType: ClientType.ANDROID, label: 'ANDROID' },
 ];
 
