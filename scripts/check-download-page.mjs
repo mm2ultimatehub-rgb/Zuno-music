@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 
 const html = fs.readFileSync(new URL('../download.html', import.meta.url), 'utf8');
-const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+const openTag = '<script>';
+const closeTag = '</script>';
+const openIndex = html.indexOf(openTag);
+const closeIndex = html.indexOf(closeTag, openIndex + openTag.length);
 
-if (scripts.length !== 1) {
+if (openIndex < 0 || closeIndex < 0 || html.indexOf(openTag, closeIndex + closeTag.length) >= 0) {
   throw new Error('download.html must contain exactly one inline script.');
 }
 
@@ -21,5 +24,6 @@ for (const id of requiredIds) {
 }
 
 // Parse without executing the page script so syntax errors fail CI safely.
-new Function(scripts[0][1]);
+const pageScript = html.slice(openIndex + openTag.length, closeIndex);
+new Function(pageScript);
 process.stdout.write('download.html inline script syntax is valid.\\n');
