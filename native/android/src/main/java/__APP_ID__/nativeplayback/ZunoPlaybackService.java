@@ -142,8 +142,8 @@ public final class ZunoPlaybackService extends MediaSessionService {
                 String value = json.optString(name, "");
                 String normalized = name.toLowerCase(java.util.Locale.ROOT);
                 if (name.isEmpty() || value.isEmpty()
-                    || name.indexOf('\\r') >= 0 || name.indexOf('\\n') >= 0
-                    || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0
+                    || name.indexOf('\r') >= 0 || name.indexOf('\n') >= 0
+                    || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0
                     || normalized.equals("user-agent") || normalized.equals("host")
                     || normalized.equals("connection") || normalized.equals("content-length")) continue;
                 result.put(name, value);
