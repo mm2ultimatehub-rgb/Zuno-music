@@ -41,7 +41,11 @@ import { zunoAudioEngine } from './utils/audioEngine';
 import { createAudioId, deleteAudioFile, fetchAudioBlob, listAudioFiles, readAudioDuration, saveAudioFile } from './utils/localAudioLibrary';
 import { getTrendingAudiusTracks, searchAudiusTracks } from './utils/audiusApi';
 import { loadYouTubeMusicHome, resolveYouTubeMusicAudio, searchYouTubeMusic, youtubeVideoFromTrack, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
-import { isAndroidNativePlayback, zunoNativePlayback } from './utils/nativePlayback';
+import {
+  isAndroidNativePlayback,
+  zunoNativePlayback,
+  type NativeDownloadSnapshot,
+} from './utils/nativePlayback';
 import { ZunoLogo } from './components/ZunoLogo';
 import { FlowingTabs, type FlowingTabItem } from './components/fluid/FlowingTabs';
 import { LiquidSlider } from './components/fluid/LiquidSlider';
@@ -169,11 +173,12 @@ export default function App() {
   const allTracks = useMemo(() => {
     const offlineById = new Map(offlineCatalogTracks.map((track) => [track.id, track]));
     const onlineIds = new Set(remoteTracks.map((track) => track.id));
+    const youtubeIds = new Set(youtubeMusicTracks.map((track) => track.id));
     return [
-      ...youtubeMusicTracks,
+      ...youtubeMusicTracks.map((track) => offlineById.get(track.id) || track),
       ...remoteTracks.map((track) => offlineById.get(track.id) || track),
       ...localTracks,
-      ...offlineCatalogTracks.filter((track) => !onlineIds.has(track.id)),
+      ...offlineCatalogTracks.filter((track) => !onlineIds.has(track.id) && !youtubeIds.has(track.id)),
     ];
   }, [localTracks, offlineCatalogTracks, remoteTracks, youtubeMusicTracks]);
   const downloadControllersRef = useRef<Map<string, AbortController>>(new Map());
@@ -333,6 +338,86 @@ export default function App() {
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
   }, []);
+
+  const applyNativeDownloadSnapshot = useCallback((snapshot: NativeDownloadSnapshot) => {
+    const downloadedMb = Number((snapshot.downloadedBytes / (1024 * 1024)).toFixed(2));
+    const totalMb = Number((snapshot.totalBytes / (1024 * 1024)).toFixed(2));
+    const completed = snapshot.status === 'completed';
+    const cachedTrack: Track = {
+      ...snapshot.track,
+      offlineCached: completed,
+      audioUrl: completed
+        ? `https://offline.zuno.invalid/${encodeURIComponent(snapshot.id)}`
+        : undefined,
+      fileSizeMb: completed && totalMb > 0 ? totalMb : snapshot.track.fileSizeMb,
+    };
+    const item: DownloadItem = {
+      id: snapshot.id,
+      trackId: snapshot.id,
+      status: snapshot.status,
+      progress: Math.max(0, Math.min(100, snapshot.progress)),
+      downloadedMb,
+      totalMb,
+      errorMessage: snapshot.errorMessage,
+      addedAt: Date.now(),
+    };
+
+    setYoutubeMusicTracks((previous) => {
+      const previousTrack = previous.find((track) => track.id === snapshot.id);
+      const nextTrack = completed
+        ? cachedTrack
+        : { ...cachedTrack, audioUrl: previousTrack?.audioUrl };
+      return mergeCatalogItems([nextTrack], previous);
+    });
+    setOfflineCatalogTracks((previous) => completed
+      ? mergeCatalogItems([cachedTrack], previous)
+      : previous.filter((track) => track.id !== snapshot.id));
+    setDownloads((previous) => [
+      item,
+      ...previous.filter((download) => download.trackId !== snapshot.id),
+    ]);
+  }, []);
+
+  useEffect(() => {
+    if (!isAndroidNativePlayback()) return;
+    let active = true;
+    let removeChangedListener: (() => void) | null = null;
+    let removeRemovedListener: (() => void) | null = null;
+
+    void zunoNativePlayback.addListener('downloadChanged', (snapshot) => {
+      if (active) applyNativeDownloadSnapshot(snapshot);
+    }).then((listener) => {
+      if (active) removeChangedListener = () => { void listener.remove(); };
+      else void listener.remove();
+    }).catch(() => undefined);
+
+    void zunoNativePlayback.addListener('downloadRemoved', ({ id }) => {
+      if (!active) return;
+      setDownloads((previous) => previous.filter((item) => item.trackId !== id));
+      setOfflineCatalogTracks((previous) => previous.filter((track) => track.id !== id));
+      setYoutubeMusicTracks((previous) => previous.map((track) => track.id === id
+        ? { ...track, offlineCached: false, audioUrl: undefined }
+        : track));
+    }).then((listener) => {
+      if (active) removeRemovedListener = () => { void listener.remove(); };
+      else void listener.remove();
+    }).catch(() => undefined);
+
+    void zunoNativePlayback.getDownloads().then(({ downloads: nativeDownloads }) => {
+      if (active) nativeDownloads.forEach(applyNativeDownloadSnapshot);
+    }).catch((error: unknown) => {
+      if (active) {
+        const message = error instanceof Error ? error.message : 'Bilinmeyen yerel indirme hatası';
+        showToast(`Çevrimdışı indirmeler okunamadı: ${message}`);
+      }
+    });
+
+    return () => {
+      active = false;
+      removeChangedListener?.();
+      removeRemovedListener?.();
+    };
+  }, [applyNativeDownloadSnapshot, showToast]);
 
   // Import a recognised track from the native ZUNO Android app.
   const handleZunoImportUrl = useCallback((rawUrl: string) => {
@@ -721,8 +806,8 @@ export default function App() {
         const existingIds = new Set(previous.map((track) => track.id));
         return [...restoredLocals.filter((track) => !existingIds.has(track.id)), ...previous];
       });
-      setOfflineCatalogTracks(restoredCatalog);
-      setDownloads(restoredCatalog.map((track) => ({
+      setOfflineCatalogTracks((previous) => mergeCatalogItems(restoredCatalog, previous));
+      const restoredDownloads = restoredCatalog.map((track) => ({
         id: `offline-${track.id}`,
         trackId: track.id,
         status: 'completed' as const,
@@ -730,7 +815,11 @@ export default function App() {
         downloadedMb: track.fileSizeMb,
         totalMb: track.fileSizeMb,
         addedAt: Date.now(),
-      })));
+      }));
+      setDownloads((previous) => {
+        const restoredIds = new Set(restoredDownloads.map((item) => item.trackId));
+        return [...restoredDownloads, ...previous.filter((item) => !restoredIds.has(item.trackId))];
+      });
     }).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : 'Bilinmeyen depolama hatası';
       showToast(`Kayıtlı müzikler açılamadı: ${message}`);
@@ -774,7 +863,15 @@ export default function App() {
       showToast(`YouTube Music akışı hazırlanıyor: ${track.title}`);
 
       try {
-        const stream = await resolveYouTubeMusicAudio(track.providerTrackId || '');
+        const stream = track.offlineCached
+          ? {
+              url: `https://offline.zuno.invalid/${encodeURIComponent(track.id)}`,
+              mimeType: 'audio/mp4',
+              bitrate: 0,
+              userAgent: 'ZUNO Music Android',
+              requestHeaders: {},
+            }
+          : await resolveYouTubeMusicAudio(track.providerTrackId || '');
         if (requestId !== youtubePlaybackRequestRef.current) return;
 
         const playableTrack: Track = {
@@ -817,7 +914,13 @@ export default function App() {
             for (const queuedTrack of orderedQueue.slice(1, 4)) {
               if (requestId !== youtubePlaybackRequestRef.current) return;
               try {
-                const queuedStream = await resolveYouTubeMusicAudio(queuedTrack.providerTrackId || '');
+                const queuedStream = queuedTrack.offlineCached
+                  ? {
+                      url: `https://offline.zuno.invalid/${encodeURIComponent(queuedTrack.id)}`,
+                      userAgent: 'ZUNO Music Android',
+                      requestHeaders: {},
+                    }
+                  : await resolveYouTubeMusicAudio(queuedTrack.providerTrackId || '');
                 if (requestId !== youtubePlaybackRequestRef.current) return;
                 resolvedQueue.push({
                   nativeTrack: {
@@ -1260,7 +1363,44 @@ export default function App() {
   const handleDownloadTrack = useCallback(
     async (track: Track) => {
       if (track.provider === 'youtube-music') {
-        showToast('YouTube Music parçaları ZUNO Music içinde çevrimiçi çalınır. Bu kaynak için çevrim dışı indirme desteklenmiyor; indirmeye izin veren Audius parçalarını ve cihazındaki dosyaları saklayabilirsin.');
+        if (!isAndroidNativePlayback()) {
+          showToast('YouTube Music çevrimdışı indirmeleri ZUNO Android uygulamasında kullanılabilir.');
+          return;
+        }
+        const existing = downloads.find((item) => item.trackId === track.id);
+        try {
+          if (existing?.status === 'completed') {
+            showToast(`${track.title} çevrimdışı kullanıma hazır`);
+            return;
+          }
+          if (existing?.status === 'downloading' || existing?.status === 'queued') {
+            await zunoNativePlayback.pauseDownload({ id: track.id });
+            showToast(`İndirme duraklatıldı: ${track.title}`);
+            return;
+          }
+          if (existing?.status === 'paused' || existing?.status === 'error') {
+            await zunoNativePlayback.resumeDownload({ id: track.id });
+            showToast(`İndirme devam ediyor: ${track.title}`);
+            return;
+          }
+          await zunoNativePlayback.downloadTrack({ track });
+          setDownloads((previous) => [
+            {
+              id: track.id,
+              trackId: track.id,
+              status: 'queued',
+              progress: 0,
+              downloadedMb: 0,
+              totalMb: 0,
+              addedAt: Date.now(),
+            },
+            ...previous.filter((download) => download.trackId !== track.id),
+          ]);
+          showToast(`İndirme kuyruğa eklendi: ${track.title}`);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Yerel indirme başlatılamadı.';
+          showToast(`${track.title} indirilemedi: ${message}`);
+        }
         return;
       }
       const existing = downloads.find((item) => item.trackId === track.id);
@@ -1830,11 +1970,20 @@ export default function App() {
                 tracks={allTracks}
                 onTogglePause={(dlId) => {
                   const item = downloads.find((download) => download.id === dlId);
+                  const track = item && allTracks.find((candidate) => candidate.id === item.trackId);
+                  if (track?.provider === 'youtube-music' && isAndroidNativePlayback()) {
+                    const action = item?.status === 'paused'
+                      ? zunoNativePlayback.resumeDownload({ id: track.id })
+                      : zunoNativePlayback.pauseDownload({ id: track.id });
+                    void action.catch((error: unknown) => {
+                      showToast(error instanceof Error ? error.message : 'İndirme durumu değiştirilemedi.');
+                    });
+                    return;
+                  }
                   const controller = downloadControllersRef.current.get(dlId);
                   if (controller) {
                     controller.abort();
                   } else if (item?.status === 'paused' || item?.status === 'error') {
-                    const track = allTracks.find((candidate) => candidate.id === item.trackId);
                     if (track) void handleDownloadTrack(track);
                   }
                 }}
@@ -1847,6 +1996,20 @@ export default function App() {
                   downloadControllersRef.current.get(dlId)?.abort();
                   const item = downloads.find((download) => download.id === dlId);
                   const cachedTrack = item && allTracks.find((track) => track.id === item.trackId);
+                  if (cachedTrack?.provider === 'youtube-music' && isAndroidNativePlayback()) {
+                    try {
+                      await zunoNativePlayback.removeDownload({ id: cachedTrack.id });
+                      setOfflineCatalogTracks((previous) => previous.filter((track) => track.id !== cachedTrack.id));
+                      setYoutubeMusicTracks((previous) => previous.map((track) => track.id === cachedTrack.id
+                        ? { ...track, offlineCached: false, audioUrl: undefined }
+                        : track));
+                      setDownloads((previous) => previous.filter((download) => download.trackId !== cachedTrack.id));
+                      showToast('Çevrimdışı parça kaldırıldı');
+                    } catch (error) {
+                      showToast(error instanceof Error ? error.message : 'İndirme kaldırılamadı.');
+                    }
+                    return;
+                  }
                   if (cachedTrack?.audioFileId && !cachedTrack.isLocal) {
                     try {
                       await deleteAudioFile(cachedTrack.audioFileId);

@@ -186,6 +186,7 @@ if (!gradle.includes('androidx.media3:media3-exoplayer')) {
   const media3Dependencies = `
     implementation "androidx.media3:media3-exoplayer:1.11.1"
     implementation "androidx.media3:media3-session:1.11.1"
+    implementation "androidx.media3:media3-database:1.11.1"
 `;
   gradle = gradle.slice(0, dependenciesBlock.close) + media3Dependencies + gradle.slice(dependenciesBlock.close);
 }
@@ -326,6 +327,7 @@ fs.copyFileSync(botGuardAssetSource, path.join(androidAssetsPath, 'po_token.html
 const permissions = [
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+  'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
   'android.permission.WAKE_LOCK',
   'android.permission.INTERNET',
   'android.permission.ACCESS_NETWORK_STATE',
@@ -354,6 +356,22 @@ if (!manifest.includes('android:name=".nativeplayback.ZunoPlaybackService"')) {
 `;
   manifest = manifest.slice(0, applicationClose) + serviceDeclaration + manifest.slice(applicationClose);
 }
+if (!manifest.includes('android:name=".nativeplayback.ZunoDownloadService"')) {
+  const applicationClose = manifest.lastIndexOf('</application>');
+  if (applicationClose < 0) throw new Error('Could not locate the Android application closing tag for download service.');
+  const serviceDeclaration = `
+        <service
+            android:name=".nativeplayback.ZunoDownloadService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="dataSync">
+            <intent-filter>
+                <action android:name="androidx.media3.exoplayer.downloadService.action.RESTART" />
+            </intent-filter>
+        </service>
+`;
+  manifest = manifest.slice(0, applicationClose) + serviceDeclaration + manifest.slice(applicationClose);
+}
 
 const serviceSource = `package ${appId}.nativeplayback;
 
@@ -365,8 +383,10 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.session.MediaSession;
@@ -420,11 +440,8 @@ public final class ZunoPlaybackService extends MediaSessionService {
             player = null;
         }
 
-        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
-            .setUserAgent(selectedUserAgent)
-            .setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(requestHeaders);
-        DefaultDataSource.Factory dataSourceFactory = new DefaultDataSource.Factory(this, httpFactory);
+        DataSource.Factory dataSourceFactory =
+            ZunoDownloadEngine.createPlaybackDataSource(this, selectedUserAgent, requestHeaders);
         player = new ExoPlayer.Builder(this)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
             .build();
@@ -484,9 +501,11 @@ public final class ZunoPlaybackService extends MediaSessionService {
             .setAlbumTitle(data.optString("album", ""))
             .setArtworkUri(parseUri(data.optString("artworkUrl", "")))
             .build();
+        String mediaId = data.optString("id", url);
         return new MediaItem.Builder()
-            .setMediaId(data.optString("id", url))
+            .setMediaId(mediaId)
             .setUri(Uri.parse(url))
+            .setCustomCacheKey(mediaId)
             .setMediaMetadata(metadata)
             .build();
     }
@@ -539,9 +558,12 @@ public final class ZunoPlaybackService extends MediaSessionService {
                         .setAlbumTitle(intent.getStringExtra("album"))
                         .setArtworkUri(parseUri(intent.getStringExtra("artworkUrl")))
                         .build();
+                    String mediaId = intent.getStringExtra("id");
+                    if (mediaId == null || mediaId.isEmpty()) mediaId = url;
                     MediaItem item = new MediaItem.Builder()
-                        .setMediaId(intent.getStringExtra("id"))
+                        .setMediaId(mediaId)
                         .setUri(Uri.parse(url))
+                        .setCustomCacheKey(mediaId)
                         .setMediaMetadata(metadata)
                         .build();
                     player.setMediaItem(item);
@@ -634,19 +656,214 @@ public final class ZunoPlaybackService extends MediaSessionService {
 const pluginSource = `package ${appId}.nativeplayback;
 
 import android.content.Intent;
+import android.net.Uri;
 import androidx.core.content.ContextCompat;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.offline.Download;
+import androidx.media3.exoplayer.offline.DownloadCursor;
+import androidx.media3.exoplayer.offline.DownloadIndex;
+import androidx.media3.exoplayer.offline.DownloadManager;
+import androidx.media3.exoplayer.offline.DownloadRequest;
+import androidx.media3.exoplayer.offline.DownloadService;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "ZunoPlayback")
 public final class ZunoPlaybackPlugin extends Plugin {
+    private static final int DOWNLOAD_STOP_REASON_USER = 1;
+    private static final ExecutorService DOWNLOAD_QUERY_EXECUTOR =
+        Executors.newSingleThreadExecutor();
+
+    private final DownloadManager.Listener downloadListener = new DownloadManager.Listener() {
+        @Override
+        public void onDownloadChanged(DownloadManager manager, Download download, Exception finalException) {
+            JSObject snapshot = downloadSnapshot(download, finalException);
+            if (snapshot != null) notifyListeners("downloadChanged", snapshot);
+        }
+
+        @Override
+        public void onDownloadRemoved(DownloadManager manager, Download download) {
+            JSObject removed = new JSObject();
+            removed.put("id", download.request.id);
+            notifyListeners("downloadRemoved", removed);
+        }
+    };
+
+    @Override
+    public void load() {
+        super.load();
+        ZunoDownloadEngine.getDownloadManager(getContext()).addListener(downloadListener);
+    }
+
+    @PluginMethod
+    public void downloadTrack(PluginCall call) {
+        JSONObject track = call.getData().optJSONObject("track");
+        if (track == null) {
+            call.reject("Track metadata is required.");
+            return;
+        }
+        String id = track.optString("id", "").trim();
+        String videoId = track.optString("providerTrackId", "").trim();
+        if (!id.matches("[A-Za-z0-9._:-]{1,180}") ||
+            !videoId.matches("[A-Za-z0-9_-]{11}") ||
+            !"youtube-music".equals(track.optString("provider"))) {
+            call.reject("A valid YouTube Music track is required.");
+            return;
+        }
+        try {
+            DownloadRequest request = new DownloadRequest.Builder(
+                id,
+                Uri.parse("https://www.youtube.com/watch?v=" + videoId)
+            )
+                .setMimeType("audio/mp4")
+                .setCustomCacheKey(id)
+                .setData(track.toString().getBytes(StandardCharsets.UTF_8))
+                .build();
+            DownloadService.sendAddDownload(
+                getContext(), ZunoDownloadService.class, request, Download.STOP_REASON_NONE, true
+            );
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not queue offline download: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
+    public void getDownloads(PluginCall call) {
+        final DownloadIndex index =
+            ZunoDownloadEngine.getDownloadManager(getContext()).getDownloadIndex();
+        DOWNLOAD_QUERY_EXECUTOR.execute(() -> {
+            DownloadCursor cursor = null;
+            try {
+                JSArray items = new JSArray();
+                cursor = index.getDownloads(new int[0]);
+                while (cursor.moveToNext()) {
+                    JSObject snapshot = downloadSnapshot(cursor.getDownload(), null);
+                    if (snapshot != null) items.put(snapshot);
+                }
+                JSObject result = new JSObject();
+                result.put("downloads", items);
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("Could not read offline downloads: " + error.getMessage(), error);
+            } finally {
+                if (cursor != null) cursor.close();
+            }
+        });
+    }
+
+    @PluginMethod
+    public void pauseDownload(PluginCall call) {
+        String id = call.getString("id", "").trim();
+        if (id.isEmpty()) {
+            call.reject("A download ID is required.");
+            return;
+        }
+        try {
+            DownloadService.sendSetStopReason(
+                getContext(), ZunoDownloadService.class, id, DOWNLOAD_STOP_REASON_USER, true
+            );
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not pause download: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
+    public void resumeDownload(PluginCall call) {
+        String id = call.getString("id", "").trim();
+        if (id.isEmpty()) {
+            call.reject("A download ID is required.");
+            return;
+        }
+        final DownloadIndex index =
+            ZunoDownloadEngine.getDownloadManager(getContext()).getDownloadIndex();
+        DOWNLOAD_QUERY_EXECUTOR.execute(() -> {
+            try {
+                Download existing = index.getDownload(id);
+                if (existing == null) {
+                    call.reject("The download record no longer exists.");
+                    return;
+                }
+                if (existing.state == Download.STATE_FAILED) {
+                    DownloadService.sendAddDownload(
+                        getContext(), ZunoDownloadService.class, existing.request, true
+                    );
+                } else {
+                    DownloadService.sendSetStopReason(
+                        getContext(), ZunoDownloadService.class, id, Download.STOP_REASON_NONE, true
+                    );
+                }
+                call.resolve();
+            } catch (Exception error) {
+                call.reject("Could not resume download: " + error.getMessage(), error);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void removeDownload(PluginCall call) {
+        String id = call.getString("id", "").trim();
+        if (id.isEmpty()) {
+            call.reject("A download ID is required.");
+            return;
+        }
+        try {
+            DownloadService.sendRemoveDownload(
+                getContext(), ZunoDownloadService.class, id, true
+            );
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not remove download: " + error.getMessage(), error);
+        }
+    }
+
+    private JSObject downloadSnapshot(Download download, Exception finalException) {
+        try {
+            JSONObject track = new JSONObject(
+                new String(download.request.data, StandardCharsets.UTF_8)
+            );
+            JSObject result = new JSObject();
+            result.put("id", download.request.id);
+            String status;
+            switch (download.state) {
+                case Download.STATE_COMPLETED: status = "completed"; break;
+                case Download.STATE_DOWNLOADING: status = "downloading"; break;
+                case Download.STATE_FAILED: status = "error"; break;
+                case Download.STATE_STOPPED: status = "paused"; break;
+                default: status = "queued"; break;
+            }
+            float rawProgress = download.getPercentDownloaded();
+            int progress = status.equals("completed") ? 100 :
+                (rawProgress < 0 ? 0 : Math.max(0, Math.min(99, Math.round(rawProgress))));
+            result.put("status", status);
+            result.put("progress", progress);
+            result.put("downloadedBytes", download.getBytesDownloaded());
+            result.put("totalBytes", Math.max(0L, download.contentLength));
+            result.put("track", new JSObject(track.toString()));
+            if (finalException != null) {
+                result.put("errorMessage", finalException.getMessage() == null
+                    ? finalException.getClass().getSimpleName() : finalException.getMessage());
+            } else if (status.equals("error")) {
+                result.put("errorMessage", "Offline download failed (" + download.failureReason + ")");
+            }
+            return result;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     @PluginMethod
     public void resolveAudio(PluginCall call) {
         String videoId = call.getString("videoId");
@@ -855,6 +1072,232 @@ public final class ZunoPlaybackPlugin extends Plugin {
 fs.writeFileSync(path.join(nativePackagePath, 'ZunoPlaybackService.java'), serviceSource);
 fs.writeFileSync(path.join(nativePackagePath, 'ZunoPlaybackPlugin.java'), pluginSource);
 
+const downloadEngineSource = `package ${appId}.nativeplayback;
+
+import android.content.Context;
+import android.net.Uri;
+import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.cache.Cache;
+import androidx.media3.datasource.cache.CacheDataSink;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.NoOpCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex;
+import androidx.media3.exoplayer.offline.DefaultDownloaderFactory;
+import androidx.media3.exoplayer.offline.DownloadManager;
+import androidx.media3.exoplayer.offline.DownloadRequest;
+import androidx.media3.exoplayer.offline.Downloader;
+import androidx.media3.exoplayer.offline.DownloaderFactory;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONObject;
+
+/**
+ * Persistent Media3 download cache. Each queued item is resolved again immediately
+ * before downloading because YouTube's signed GoogleVideo URLs expire.
+ */
+public final class ZunoDownloadEngine {
+    private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newFixedThreadPool(2);
+    private static volatile StandaloneDatabaseProvider databaseProvider;
+    private static volatile SimpleCache downloadCache;
+    private static volatile DownloadManager downloadManager;
+
+    private ZunoDownloadEngine() {}
+
+    public static synchronized DownloadManager getDownloadManager(Context context) {
+        if (downloadManager != null) return downloadManager;
+        Context app = context.getApplicationContext();
+        databaseProvider = new StandaloneDatabaseProvider(app);
+        downloadCache = new SimpleCache(
+            new File(app.getFilesDir(), "zuno-offline-audio"),
+            new NoOpCacheEvictor(),
+            databaseProvider
+        );
+        DownloaderFactory resolvingFactory = request -> createDownloader(app, request);
+        downloadManager = new DownloadManager(
+            app,
+            new DefaultDownloadIndex(databaseProvider, "zuno_offline_downloads"),
+            resolvingFactory
+        );
+        downloadManager.setMaxParallelDownloads(2);
+        downloadManager.setMinRetryCount(3);
+        return downloadManager;
+    }
+
+    public static Cache getDownloadCache(Context context) {
+        getDownloadManager(context);
+        return downloadCache;
+    }
+
+    public static DataSource.Factory createPlaybackDataSource(
+        Context context,
+        String userAgent,
+        Map<String, String> headers
+    ) {
+        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent == null || userAgent.isEmpty()
+                ? "ZUNO Music Android" : userAgent)
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(headers == null ? new HashMap<>() : headers);
+        return new CacheDataSource.Factory()
+            .setCache(getDownloadCache(context))
+            .setUpstreamDataSourceFactory(new DefaultDataSource.Factory(context, httpFactory))
+            .setCacheWriteDataSinkFactory(null)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+    }
+
+    private static Downloader createDownloader(Context context, DownloadRequest original) {
+        try {
+            JSONObject track = new JSONObject(new String(original.data, StandardCharsets.UTF_8));
+            String videoId = track.optString("providerTrackId", "");
+            if (!videoId.matches("[A-Za-z0-9_-]{11}")) {
+                throw new IOException("Saved YouTube video ID is invalid.");
+            }
+            JSONObject resolved = YoutubeAudioResolver.resolveForDownload(context, videoId)
+                .get(90, TimeUnit.SECONDS);
+            String url = resolved.optString("url", "");
+            Uri uri = Uri.parse(url);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) ||
+                !(host.equals("googlevideo.com") || host.endsWith(".googlevideo.com"))) {
+                throw new IOException("The download resolver did not return a valid GoogleVideo audio URL.");
+            }
+
+            Map<String, String> requestHeaders = new HashMap<>();
+            JSONObject rawHeaders = resolved.optJSONObject("requestHeaders");
+            if (rawHeaders != null) {
+                Iterator<String> names = rawHeaders.keys();
+                while (names.hasNext()) {
+                    String name = names.next();
+                    String value = rawHeaders.optString(name, "");
+                    String lower = name.toLowerCase(java.util.Locale.ROOT);
+                    if (name.isEmpty() || value.isEmpty() ||
+                        lower.equals("user-agent") || lower.equals("host") ||
+                        lower.equals("connection") || lower.equals("content-length") ||
+                        name.indexOf('\\r') >= 0 || name.indexOf('\\n') >= 0 ||
+                        value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) {
+                        continue;
+                    }
+                    requestHeaders.put(name, value);
+                }
+            }
+            String userAgent = resolved.optString("userAgent", "ZUNO Music Android");
+            DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgent)
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(requestHeaders);
+            DataSource.Factory upstream = new DefaultDataSource.Factory(context, httpFactory);
+            CacheDataSource.Factory cacheFactory = new CacheDataSource.Factory()
+                .setCache(getDownloadCache(context))
+                .setUpstreamDataSourceFactory(upstream)
+                .setCacheWriteDataSinkFactory(
+                    new CacheDataSink.Factory()
+                        .setCache(getDownloadCache(context))
+                        .setBufferSize(256 * 1024)
+                )
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+
+            DownloadRequest freshRequest = new DownloadRequest.Builder(original.id, uri)
+                .setMimeType(resolved.optString("mimeType", "audio/mp4"))
+                .setCustomCacheKey(original.customCacheKey == null ? original.id : original.customCacheKey)
+                .setData(original.data)
+                .build();
+            return new DefaultDownloaderFactory(cacheFactory, DOWNLOAD_EXECUTOR)
+                .createDownloader(freshRequest);
+        } catch (Exception error) {
+            throw new IllegalStateException("Could not prepare the YouTube Music offline download.", error);
+        }
+    }
+}
+`;
+
+const downloadServiceSource = `package ${appId}.nativeplayback;
+
+import android.app.Notification;
+import android.content.Intent;
+import androidx.annotation.Nullable;
+import androidx.media3.exoplayer.offline.Download;
+import androidx.media3.exoplayer.offline.DownloadManager;
+import androidx.media3.exoplayer.offline.DownloadService;
+import androidx.media3.exoplayer.scheduler.PlatformScheduler;
+import androidx.media3.exoplayer.scheduler.Scheduler;
+import ${appId}.R;
+import java.util.List;
+
+public final class ZunoDownloadService extends DownloadService {
+    public static final String CHANNEL_ID = "zuno_offline_downloads";
+    private static final int NOTIFICATION_ID = 2002;
+    private static final int JOB_ID = 2003;
+
+    public ZunoDownloadService() {
+        super(NOTIFICATION_ID, 1000L, CHANNEL_ID, R.string.zuno_downloading, 0);
+    }
+
+    @Override
+    protected DownloadManager getDownloadManager() {
+        return ZunoDownloadEngine.getDownloadManager(this);
+    }
+
+    @Nullable
+    @Override
+    protected Scheduler getScheduler() {
+        return new PlatformScheduler(this, JOB_ID);
+    }
+
+    @Override
+    protected Notification getForegroundNotification(
+        List<Download> downloads,
+        int notMetRequirements
+    ) {
+        int active = 0;
+        int progress = 0;
+        boolean hasProgress = false;
+        for (Download download : downloads) {
+            if (download.state == Download.STATE_REMOVING) continue;
+            active++;
+            float value = download.getPercentDownloaded();
+            if (value >= 0) {
+                progress += Math.round(value);
+                hasProgress = true;
+            }
+        }
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(getString(R.string.zuno_downloading))
+            .setContentText(active == 1 ? "1 parça indiriliyor" : active + " parça indiriliyor")
+            .setOngoing(true)
+            .setShowWhen(false);
+        if (active > 0) {
+            builder.setProgress(Math.max(1, active * 100), progress, !hasProgress);
+        }
+        return builder.build();
+    }
+}
+`;
+
+fs.writeFileSync(path.join(nativePackagePath, 'ZunoDownloadEngine.java'), downloadEngineSource);
+fs.writeFileSync(path.join(nativePackagePath, 'ZunoDownloadService.java'), downloadServiceSource);
+const downloadStringsPath = path.resolve('android/app/src/main/res/values/zuno-download-strings.xml');
+fs.mkdirSync(path.dirname(downloadStringsPath), { recursive: true });
+fs.writeFileSync(downloadStringsPath,
+    `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zuno_downloading">ZUNO Music — parçalar indiriliyor</string>
+</resources>
+`
+);
+
+
 const resolverSource = `package __APP_ID__.nativeplayback
 
 import android.content.Context
@@ -912,7 +1355,18 @@ object YoutubeAudioResolver {
     }
 
     @JvmStatic
-    fun resolve(context: Context, videoId: String): CompletableFuture<JSONObject> {
+    fun resolve(context: Context, videoId: String): CompletableFuture<JSONObject> =
+        resolveInternal(context, videoId, false)
+
+    @JvmStatic
+    fun resolveForDownload(context: Context, videoId: String): CompletableFuture<JSONObject> =
+        resolveInternal(context, videoId, true)
+
+    private fun resolveInternal(
+        context: Context,
+        videoId: String,
+        forDownload: Boolean,
+    ): CompletableFuture<JSONObject> {
         val result = CompletableFuture<JSONObject>()
         scope.launch {
             try {
@@ -943,7 +1397,11 @@ object YoutubeAudioResolver {
                         )
                         val stream = getResolver(appContext).resolve(
                             request = request,
-                            priority = YoutubeiResolutionPriority.FOREGROUND,
+                            priority = if (forDownload) {
+                                YoutubeiResolutionPriority.BACKGROUND
+                            } else {
+                                YoutubeiResolutionPriority.FOREGROUND
+                            },
                             videoPoTokenProvider = { replacementMediaId ->
                                 YoutubePlaybackAuth.mintPlayerToken(
                                     context = appContext,

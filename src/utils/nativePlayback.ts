@@ -1,4 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
+import type { Track } from '../types/music';
 
 export interface NativePlaybackTrack {
   id: string;
@@ -34,6 +36,23 @@ export interface NativeResolvedAudioStream {
   expiresAtMs: number;
 }
 
+export type NativeDownloadStatus =
+  | 'queued'
+  | 'downloading'
+  | 'paused'
+  | 'completed'
+  | 'error';
+
+export interface NativeDownloadSnapshot {
+  id: string;
+  status: NativeDownloadStatus;
+  progress: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  track: Track;
+  errorMessage?: string;
+}
+
 interface ZunoPlaybackPlugin {
   resolveAudio(options: { videoId: string }): Promise<NativeResolvedAudioStream>;
   play(track: NativePlaybackTrack): Promise<void>;
@@ -47,6 +66,19 @@ interface ZunoPlaybackPlugin {
   setPlaybackRate(options: { rate: number }): Promise<void>;
   setVolume(options: { volume: number }): Promise<void>;
   getState(): Promise<NativePlaybackState>;
+  downloadTrack(options: { track: Track }): Promise<void>;
+  getDownloads(): Promise<{ downloads: NativeDownloadSnapshot[] }>;
+  pauseDownload(options: { id: string }): Promise<void>;
+  resumeDownload(options: { id: string }): Promise<void>;
+  removeDownload(options: { id: string }): Promise<void>;
+  addListener(
+    eventName: 'downloadChanged',
+    listenerFunc: (snapshot: NativeDownloadSnapshot) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'downloadRemoved',
+    listenerFunc: (event: { id: string }) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 const NativePlayback = registerPlugin<ZunoPlaybackPlugin>('ZunoPlayback');

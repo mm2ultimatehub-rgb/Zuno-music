@@ -49,6 +49,7 @@ export interface Track {
   provider?: 'audius' | 'youtube-music';
   providerTrackId?: string;
   downloadable?: boolean;
+  offlineCached?: boolean;
   year?: number;
 }
 
