@@ -221,18 +221,12 @@ const playbackAuthDependencies = [
   'com.jakewharton.timber:timber:5.0.1',
 ];
 for (const dependency of playbackAuthDependencies) {
-  if (!gradle.includes(`implementation '${dependency}'`) && !gradle.includes(`implementation "${dependency}"`)) {
+  const singleQuoted = "implementation '" + dependency + "'";
+  const doubleQuoted = 'implementation "' + dependency + '"';
+  if (!gradle.includes(singleQuoted) && !gradle.includes(doubleQuoted)) {
     gradle = gradle.replace(
       appDependenciesMarker,
       (match) => match + "\n    implementation '" + dependency + "'",
-    );
-  }
-}
-fs.writeFileSync(appGradlePath, gradle);");
-  if (!new RegExp("implementation\\s+['\\"]" + coordinate + ":").test(gradle)) {
-    gradle = gradle.replace(
-      appDependenciesMarker,
-      (match) => match + "\\n    implementation '" + dependency + "'",
     );
   }
 }
