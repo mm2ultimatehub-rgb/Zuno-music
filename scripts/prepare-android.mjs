@@ -83,7 +83,7 @@ dependencies {
 
 const variablesPath = path.resolve('android/variables.gradle');
 let variables = fs.readFileSync(variablesPath, 'utf8');
-variables = variables.replace(/minSdkVersion\\s*=\\s*\\d+/, 'minSdkVersion = 26');
+variables = variables.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
 fs.writeFileSync(variablesPath, variables);
 
 const settingsPath = path.resolve('android/settings.gradle');
