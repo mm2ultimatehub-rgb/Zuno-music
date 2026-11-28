@@ -162,6 +162,12 @@ if (!gradle.includes('androidx.media3:media3-exoplayer')) {
   gradle = gradle.slice(0, dependenciesBlock.close) + media3Dependencies + gradle.slice(dependenciesBlock.close);
 }
 
+// AGP 9 rejects the legacy ProGuard default file because it disables R8 optimizations.
+gradle = gradle.replace(
+  /getDefaultProguardFile\(\s*['"]proguard-android\.txt['"]\s*\)/g,
+  "getDefaultProguardFile('proguard-android-optimize.txt')",
+);
+
 fs.writeFileSync(appGradlePath, gradle);
 
 let manifest = fs.readFileSync(manifestPath, 'utf8');
