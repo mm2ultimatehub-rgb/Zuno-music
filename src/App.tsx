@@ -1432,12 +1432,15 @@ export default function App() {
             showToast(`İndirme duraklatıldı: ${track.title}`);
             return;
           }
+          // Signed stream URLs expire. Resolve a fresh URL for both new downloads
+          // and retries, then let Media3 own the transfer and persistent cache.
+          const stream = await resolveYouTubeMusicAudio(track.providerTrackId || '');
           if (existing?.status === 'paused' || existing?.status === 'error') {
-            await zunoNativePlayback.resumeDownload({ id: track.id });
+            await zunoNativePlayback.resumeDownload({ id: track.id, track, stream });
             showToast(`İndirme devam ediyor: ${track.title}`);
             return;
           }
-          await zunoNativePlayback.downloadTrack({ track });
+          await zunoNativePlayback.downloadTrack({ track, stream });
           setDownloads((previous) => [
             {
               id: track.id,
