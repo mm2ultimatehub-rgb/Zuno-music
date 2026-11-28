@@ -125,11 +125,10 @@
     .platform-icon svg { width:21px; height:21px; }
     .recommended-label { padding:6px 8px; border:1px solid rgba(170,143,255,.25); border-radius:999px; color:#c5b4ff; background:rgba(137,103,255,.1); font-size:8px; font-weight:850; letter-spacing:.08em; text-transform:uppercase; }
     .platform-card h3 { margin:0; font-size:15px; letter-spacing:-.03em; }
-    .platform-brand { display:flex; align-items:center; justify-content:center; min-height:116px; margin:2px 0 0; padding:8px 0 13px; }
-    .platform-brand svg { display:block; width:min(100%,190px); height:100px; overflow:visible; }
+    .platform-brand { display:flex; align-items:center; justify-content:center; min-height:142px; margin:2px 0 0; padding:5px 0 12px; }
+    .platform-brand svg { display:block; width:min(100%,190px); height:128px; overflow:visible; }
     .platform-brand .brand-word { fill:#a9a9ad; font-family:Arial,Helvetica,sans-serif; font-weight:700; letter-spacing:-1.8px; }
-    .platform-brand .brand-mark { fill:#66666b; }
-    .platform-brand .brand-detail { fill:#88888d; }
+    .platform-brand .os-mark { fill:#66666b; }
     .platform-card h3.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
     .platform-card .platform-copy { min-height:33px; margin:6px 0 0; color:#9290a4; font-size:10px; line-height:1.6; }
     .asset-list { display:flex; flex-direction:column; gap:7px; margin-top:auto; padding-top:5px; }
@@ -424,10 +423,10 @@
       wrapper.className = 'platform-brand';
       wrapper.setAttribute('role', 'img');
       const logos = {
-        android: '<svg viewBox="0 0 220 112" aria-label="Android"><g class="brand-mark"><path d="M54 32 43 15l5-3 12 18M166 32l12-20 5 3-11 17"/><path d="M48 40a62 38 0 0 1 124 0Z"/><rect x="43" y="43" width="134" height="58" rx="15"/><rect x="23" y="45" width="17" height="53" rx="9"/><rect x="180" y="45" width="17" height="53" rx="9"/><rect x="68" y="94" width="20" height="17" rx="9"/><rect x="132" y="94" width="20" height="17" rx="9"/></g><g fill="#eee"><circle cx="78" cy="29" r="5"/><circle cx="142" cy="29" r="5"/></g><text x="110" y="109" text-anchor="middle" class="brand-word" font-size="0">Android</text></svg>',
-        linux: '<svg viewBox="0 0 220 112" aria-label="Linux"><g class="brand-mark"><ellipse cx="110" cy="45" rx="40" ry="43"/><path d="M76 70 52 93l7 9 31-13m44-19 28 23-7 9-32-13"/><ellipse cx="94" cy="43" rx="10" ry="14" fill="#eee"/><ellipse cx="126" cy="43" rx="10" ry="14" fill="#eee"/><circle cx="96" cy="44" r="5"/><circle cx="124" cy="44" r="5"/><path d="m85 61 25 15 25-15-25-8Z" fill="#eee"/></g><text x="110" y="109" text-anchor="middle" class="brand-word" font-size="0">Linux</text></svg>',
-        windows: '<svg viewBox="0 0 220 112" aria-label="Windows"><g class="brand-mark"><path d="M35 23 104 13v43H35Zm81-12 69-10v55h-69ZM35 65h69v43l-69-9Zm81 0h69v55l-69-10Z"/></g><text x="110" y="109" text-anchor="middle" class="brand-word" font-size="0">Windows</text></svg>',
-        macos: '<svg viewBox="0 0 220 112" aria-label="macOS"><g class="brand-mark"><path d="M143 51c0 23 20 31 20 31s-14 28-31 28c-8 0-13-4-22-4s-15 4-23 4c-16 0-35-27-35-49s18-34 37-34c10 0 17 5 23 5s15-6 26-6c5 0 17 1 26 13-1 1-21 11-21 26Z"/><path d="M132 17c1 10-5 19-12 25-7 6-15 9-23 8-1-9 4-19 11-25 7-6 17-9 24-8Z"/></g><text x="110" y="109" text-anchor="middle" class="brand-word" font-size="0">macOS</text></svg>'
+        android: '<svg viewBox="0 0 220 145" aria-label="Android"><g class="os-mark" transform="translate(0,-5) scale(1,.76)"><path d="M54 32 43 15l5-3 12 18M166 32l12-20 5 3-11 17"/><path d="M48 40a62 38 0 0 1 124 0Z"/><rect x="43" y="43" width="134" height="58" rx="15"/><rect x="23" y="45" width="17" height="53" rx="9"/><rect x="180" y="45" width="17" height="53" rx="9"/><rect x="68" y="94" width="20" height="17" rx="9"/><rect x="132" y="94" width="20" height="17" rx="9"/></g><g fill="#eee"><circle cx="78" cy="29" r="5"/><circle cx="142" cy="29" r="5"/></g><text x="110" y="109" text-anchor="middle" class="brand-word" font-size="0">Android</text></svg>',
+        linux: '<svg viewBox="0 0 220 145" aria-label="Linux"><g class="os-mark" transform="translate(0,-5) scale(1,.78)"><ellipse cx="110" cy="45" rx="40" ry="43"/><path d="M76 70 52 93l7 9 31-13m44-19 28 23-7 9-32-13"/><ellipse cx="94" cy="43" rx="10" ry="14" fill="#eee"/><ellipse cx="126" cy="43" rx="10" ry="14" fill="#eee"/><circle cx="96" cy="44" r="5"/><circle cx="124" cy="44" r="5"/><path d="m85 61 25 15 25-15-25-8Z" fill="#eee"/></g><text x="110" y="109" text-anchor="middle" class="brand-word" font-size="0">Linux</text></svg>',
+        windows: '<svg viewBox="0 0 220 145" aria-label="Windows"><g class="os-mark" transform="translate(0,-5) scale(1,.78)"><path d="M35 23 104 13v43H35Zm81-12 69-10v55h-69ZM35 65h69v43l-69-9Zm81 0h69v55l-69-10Z"/></g><text x="110" y="109" text-anchor="middle" class="brand-word" font-size="0">Windows</text></svg>',
+        macos: '<svg viewBox="0 0 220 145" aria-label="macOS"><g class="os-mark" transform="translate(0,-5) scale(1,.78)"><path d="M143 51c0 23 20 31 20 31s-14 28-31 28c-8 0-13-4-22-4s-15 4-23 4c-16 0-35-27-35-49s18-34 37-34c10 0 17 5 23 5s15-6 26-6c5 0 17 1 26 13-1 1-21 11-21 26Z"/><path d="M132 17c1 10-5 19-12 25-7 6-15 9-23 8-1-9 4-19 11-25 7-6 17-9 24-8Z"/></g><text x="110" y="109" text-anchor="middle" class="brand-word" font-size="0">macOS</text></svg>'
       };
       wrapper.innerHTML = logos[key] || '';
       const svg = wrapper.querySelector('svg');
@@ -435,7 +434,7 @@
         const word = key === 'macos' ? 'macOS' : key.charAt(0).toUpperCase() + key.slice(1);
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         text.setAttribute('x', '110');
-        text.setAttribute('y', '110');
+        text.setAttribute('y', '137');
         text.setAttribute('text-anchor', 'middle');
         text.setAttribute('class', 'brand-word');
         text.setAttribute('font-size', key === 'windows' ? '28' : '32');
@@ -524,7 +523,7 @@
 
       const top = document.createElement('div');
       top.className = 'platform-top';
-      top.appendChild(buildIcon(config.icon));
+      // The platform's logo artwork replaces the former text-only heading.
       if (config.key === activePlatform) {
         const recommended = document.createElement('span');
         recommended.className = 'recommended-label';
