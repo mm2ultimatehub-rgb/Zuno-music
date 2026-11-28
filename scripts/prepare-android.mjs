@@ -52,7 +52,7 @@ if (!rootGradle.includes('kotlin-gradle-plugin')) {
   const rootDependencies = locateBlock(rootGradle, /dependencies\s*\{/);
   if (!rootDependencies) throw new Error('Could not locate Android root Gradle dependencies.');
   rootGradle = rootGradle.slice(0, rootDependencies.close)
-    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'\\n"
+    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'\n"
     + rootGradle.slice(rootDependencies.close);
   fs.writeFileSync(rootGradlePath, rootGradle);
 }
@@ -84,7 +84,7 @@ dependencies {
 const settingsPath = path.resolve('android/settings.gradle');
 let settings = fs.readFileSync(settingsPath, 'utf8');
 if (!settings.includes("include ':zuno-obfuscator'")) {
-  settings += "\ninclude ':zuno-obfuscator'\nproject(':zuno-obfuscator').projectDir = new File('./zuno-obfuscator')\\n";
+  settings += "\ninclude ':zuno-obfuscator'\nproject(':zuno-obfuscator').projectDir = new File('./zuno-obfuscator')\n";
   fs.writeFileSync(settingsPath, settings);
 }
 
@@ -92,21 +92,21 @@ let gradle = fs.readFileSync(appGradlePath, 'utf8');
 if (!gradle.includes("apply plugin: 'org.jetbrains.kotlin.android'")) {
   gradle = gradle.replace(
     "apply plugin: 'com.android.application'",
-    "apply plugin: 'com.android.application'\\napply plugin: 'org.jetbrains.kotlin.android'",
+    "apply plugin: 'com.android.application'\napply plugin: 'org.jetbrains.kotlin.android'",
   );
 }
 if (!gradle.includes("implementation project(':zuno-obfuscator')")) {
-  const moduleDependencies = locateBlock(gradle, /dependencies\\s*\\{/);
+  const moduleDependencies = locateBlock(gradle, /dependencies\s*\{/);
   if (!moduleDependencies) throw new Error('Could not locate app dependencies for native YouTube resolver.');
   gradle = gradle.slice(0, moduleDependencies.close)
-    + "\n    implementation project(':zuno-obfuscator')\\n"
+    + "\n    implementation project(':zuno-obfuscator')\n"
     + gradle.slice(moduleDependencies.close);
 }
 if (!gradle.includes("sourceCompatibility JavaVersion.VERSION_21")) {
   const androidConfig = locateBlock(gradle, /android\s*\{/);
   if (!androidConfig) throw new Error('Could not locate Android app configuration for Kotlin.');
   gradle = gradle.slice(0, androidConfig.close)
-    + "\n    compileOptions { sourceCompatibility JavaVersion.VERSION_21; targetCompatibility JavaVersion.VERSION_21 }\\n    kotlinOptions { jvmTarget = '21' }\n"
+    + "\n    compileOptions { sourceCompatibility JavaVersion.VERSION_21; targetCompatibility JavaVersion.VERSION_21 }\n    kotlinOptions { jvmTarget = '21' }\n"
     + gradle.slice(androidConfig.close);
 }
 const defaultConfig = locateBlock(gradle, /\bdefaultConfig\s*\{/);
