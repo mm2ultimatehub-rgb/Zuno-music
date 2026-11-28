@@ -326,6 +326,7 @@ export default function App() {
     zunoAudioEngine.setBassBoost(settings.bassBoost);
     if (nativePlaybackActive) {
       void zunoNativePlayback.setVolume({ volume: settings.volume }).catch(() => undefined);
+      void zunoNativePlayback.setBassBoost({ level: settings.bassBoost }).catch(() => undefined);
     }
   }, [nativePlaybackActive, settings.volume, settings.bassBoost]);
 
@@ -418,6 +419,89 @@ export default function App() {
       removeRemovedListener?.();
     };
   }, [applyNativeDownloadSnapshot, showToast]);
+
+  // Reconnect the ZUNO UI to an Android MediaSession after the WebView is recreated.
+  // Playback and its native queue belong to Media3, not to the WebView lifecycle.
+  useEffect(() => {
+    if (!isAndroidNativePlayback()) return;
+    let active = true;
+
+    void zunoNativePlayback.getState().then((state) => {
+      if (
+        !active ||
+        !state.isServiceCreated ||
+        !state.hasPlayer ||
+        !state.currentMediaId
+      ) return;
+
+      const mapNativeQueueTrack = (item: {
+        id: string;
+        title: string;
+        artist: string;
+        album?: string;
+        artworkUrl?: string;
+      }): Track | null => {
+        if (!item.id.startsWith('youtube-music-')) return null;
+        const providerTrackId = item.id.slice('youtube-music-'.length);
+        if (!/^[A-Za-z0-9_-]{11}$/.test(providerTrackId)) return null;
+        return {
+          id: item.id,
+          title: item.title || 'Şu anda çalıyor',
+          artist: item.artist || 'YouTube Music',
+          album: item.album || '',
+          albumId: 'native-session-' + item.id,
+          durationSec: item.id === state.currentMediaId
+            ? Math.max(0, Math.round((state.durationMs || 0) / 1000))
+            : 0,
+          coverUrl: item.artworkUrl || `${import.meta.env.BASE_URL}zuno-icon.svg`,
+          category: 'songs',
+          accentColor: DEFAULT_SETTINGS.accentColor,
+          ambientColor: '#11151e',
+          bpm: 0,
+          rootNoteHz: 0,
+          fileSizeMb: 0,
+          provider: 'youtube-music',
+          providerTrackId,
+          audioUrl: item.id === state.currentMediaId ? 'native://active-session' : undefined,
+          downloadable: false,
+        };
+      };
+
+      const restoredQueue = (state.queue || [])
+        .map(mapNativeQueueTrack)
+        .filter((track): track is Track => Boolean(track));
+      let queueTracks = restoredQueue;
+
+      if (!queueTracks.some((track) => track.id === state.currentMediaId)) {
+        const currentTrack = mapNativeQueueTrack({
+          id: state.currentMediaId,
+          title: state.currentTitle || 'Şu anda çalıyor',
+          artist: state.currentArtist || 'YouTube Music',
+          album: state.currentAlbum || '',
+          artworkUrl: state.currentArtworkUrl || '',
+        });
+        if (currentTrack) queueTracks = [currentTrack, ...queueTracks];
+      }
+
+      if (!queueTracks.length) return;
+      setYoutubeMusicTracks((previous) => mergeCatalogItems(queueTracks, previous));
+      const restoredIds = queueTracks.map((track) => track.id);
+      setQueue(restoredIds);
+      setYoutubeMusicQueue(queueTracks);
+      setYoutubeMusicQueueIndex(Math.max(0, restoredIds.indexOf(state.currentMediaId)));
+      if (state.repeatMode) setRepeat(state.repeatMode);
+      setShuffle(Boolean(state.shuffleEnabled));
+      setActiveTrackId(state.currentMediaId);
+      setCurrentTimeSec(Math.max(0, Math.floor((state.positionMs || 0) / 1000)));
+      setNativePlaybackActive(true);
+      setIsPlaying(Boolean(state.isPlaying || state.playWhenReady));
+      nativePlaybackStartedAtRef.current = Date.now();
+    }).catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Import a recognised track from the native ZUNO Android app.
   const handleZunoImportUrl = useCallback((rawUrl: string) => {
@@ -1378,12 +1462,15 @@ export default function App() {
             showToast(`İndirme duraklatıldı: ${track.title}`);
             return;
           }
+          // Signed stream URLs expire. Resolve a fresh URL for both new downloads
+          // and retries, then let Media3 own the transfer and persistent cache.
+          const stream = await resolveYouTubeMusicAudio(track.providerTrackId || '');
           if (existing?.status === 'paused' || existing?.status === 'error') {
-            await zunoNativePlayback.resumeDownload({ id: track.id });
+            await zunoNativePlayback.resumeDownload({ id: track.id, track, stream });
             showToast(`İndirme devam ediyor: ${track.title}`);
             return;
           }
-          await zunoNativePlayback.downloadTrack({ track });
+          await zunoNativePlayback.downloadTrack({ track, stream });
           setDownloads((previous) => [
             {
               id: track.id,
@@ -1972,12 +2059,14 @@ export default function App() {
                   const item = downloads.find((download) => download.id === dlId);
                   const track = item && allTracks.find((candidate) => candidate.id === item.trackId);
                   if (track?.provider === 'youtube-music' && isAndroidNativePlayback()) {
-                    const action = item?.status === 'paused'
-                      ? zunoNativePlayback.resumeDownload({ id: track.id })
-                      : zunoNativePlayback.pauseDownload({ id: track.id });
-                    void action.catch((error: unknown) => {
-                      showToast(error instanceof Error ? error.message : 'İndirme durumu değiştirilemedi.');
-                    });
+                    if (item?.status === 'paused' || item?.status === 'error') {
+                      // Re-resolve the short-lived stream before retrying a paused/failed item.
+                      void handleDownloadTrack(track);
+                    } else {
+                      void zunoNativePlayback.pauseDownload({ id: track.id }).catch((error: unknown) => {
+                        showToast(error instanceof Error ? error.message : 'İndirme durumu değiştirilemedi.');
+                      });
+                    }
                     return;
                   }
                   const controller = downloadControllersRef.current.get(dlId);

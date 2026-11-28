@@ -2,7 +2,6 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { invoke } from '@tauri-apps/api/core';
 import { ClientType, Innertube, Platform, YTNodes } from 'youtubei.js';
 import type { Album, Artist, Track } from '../types/music';
-import { isAndroidNativePlayback, zunoNativePlayback } from './nativePlayback';
 
 export interface YouTubeMusicSearchResults {
   tracks: Track[];
@@ -384,10 +383,10 @@ type PlaybackClientCandidate = {
 };
 
 /**
- * Mirror ArchiveTune's resilient stream-client strategy: WEB_REMIX is the
- * preferred music client, then independent clients are tried in a stable order.
- * VISIONOS is available in youtubei.js 18+ and is kept ahead of Android clients
- * because Android Music has been returning HTTP 400 for some tracks.
+ * Try compatible YouTube player clients in a stable order. The client that
+ * most recently resolved a stream successfully is preferred on the next track.
+ * Failed clients are temporarily cooled down per video to avoid repeating
+ * known transient failures during the same listening session.
  */
 const PLAYBACK_CLIENTS: PlaybackClientCandidate[] = [
   { clientType: ClientType.MUSIC, label: 'WEB_REMIX' },
@@ -596,23 +595,6 @@ export async function resolveYouTubeMusicAudio(videoId: string): Promise<{
   }
 
   const failures: string[] = [];
-
-  if (isAndroidNativePlayback()) {
-    try {
-      const nativeStream = await zunoNativePlayback.resolveAudio({ videoId });
-      const nativeUrl = new URL(nativeStream.url);
-      const nativeHost = nativeUrl.hostname.toLowerCase();
-      if (
-        nativeUrl.protocol !== 'https:'
-        || (nativeHost !== 'googlevideo.com' && !nativeHost.endsWith('.googlevideo.com'))
-      ) {
-        throw new YouTubeMusicError('Native çözümleyici güvenli Google Video bağlantısı döndürmedi.');
-      }
-      return nativeStream;
-    } catch (error) {
-      failures.push('native: ' + playbackErrorText(error));
-    }
-  }
 
   for (const candidate of orderedPlaybackClients(videoId)) {
     try {

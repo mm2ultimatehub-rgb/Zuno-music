@@ -13,10 +13,21 @@ export interface NativePlaybackTrack {
   requestHeaders?: Record<string, string>;
 }
 
+export interface NativePlaybackQueueItem {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  artworkUrl?: string;
+}
+
 export interface NativePlaybackState {
   isPlaying: boolean;
   positionMs: number;
   durationMs: number;
+  queue?: NativePlaybackQueueItem[];
+  repeatMode?: 'off' | 'one' | 'all';
+  shuffleEnabled?: boolean;
   playWhenReady?: boolean;
   isLoading?: boolean;
   isEnded?: boolean;
@@ -24,6 +35,10 @@ export interface NativePlaybackState {
   isServiceCreated?: boolean;
   hasPlayer?: boolean;
   currentMediaId?: string;
+  currentTitle?: string;
+  currentArtist?: string;
+  currentAlbum?: string;
+  currentArtworkUrl?: string;
   errorMessage?: string;
 }
 
@@ -32,8 +47,8 @@ export interface NativeResolvedAudioStream {
   mimeType: string;
   bitrate: number;
   userAgent: string;
-  requestHeaders: Record<string, string>;
-  expiresAtMs: number;
+  requestHeaders?: Record<string, string>;
+  expiresAtMs?: number;
 }
 
 export type NativeDownloadStatus =
@@ -54,7 +69,6 @@ export interface NativeDownloadSnapshot {
 }
 
 interface ZunoPlaybackPlugin {
-  resolveAudio(options: { videoId: string }): Promise<NativeResolvedAudioStream>;
   play(track: NativePlaybackTrack): Promise<void>;
   setQueue(options: { tracks: NativePlaybackTrack[]; startIndex: number }): Promise<void>;
   setRepeatMode(options: { mode: 'off' | 'one' | 'all' }): Promise<void>;
@@ -65,11 +79,12 @@ interface ZunoPlaybackPlugin {
   seek(options: { positionMs: number }): Promise<void>;
   setPlaybackRate(options: { rate: number }): Promise<void>;
   setVolume(options: { volume: number }): Promise<void>;
+  setBassBoost(options: { level: number }): Promise<void>;
   getState(): Promise<NativePlaybackState>;
-  downloadTrack(options: { track: Track }): Promise<void>;
+  downloadTrack(options: { track: Track; stream: NativeResolvedAudioStream }): Promise<void>;
   getDownloads(): Promise<{ downloads: NativeDownloadSnapshot[] }>;
   pauseDownload(options: { id: string }): Promise<void>;
-  resumeDownload(options: { id: string }): Promise<void>;
+  resumeDownload(options: { id: string; track: Track; stream: NativeResolvedAudioStream }): Promise<void>;
   removeDownload(options: { id: string }): Promise<void>;
   addListener(
     eventName: 'downloadChanged',
