@@ -322,6 +322,34 @@ async function getMusicClient(): Promise<Innertube> {
  * Catalogue/search calls keep using the faster client above; only playback
  * pays the cost of loading the current player script.
  */
+type PlaybackClientCandidate = {
+  clientType: ClientType;
+  label: string;
+};
+
+/**
+ * Mirror ArchiveTune's resilient stream-client strategy: WEB_REMIX is the
+ * preferred music client, then independent clients are tried in a stable order.
+ * VISIONOS is available in youtubei.js 18+ and is kept ahead of Android clients
+ * because Android Music has been returning HTTP 400 for some tracks.
+ */
+const PLAYBACK_CLIENTS: PlaybackClientCandidate[] = [
+  { clientType: ClientType.MUSIC, label: 'WEB_REMIX' },
+  { clientType: ClientType.VISIONOS, label: 'VISIONOS' },
+  { clientType: ClientType.ANDROID_VR, label: 'ANDROID_VR' },
+  { clientType: ClientType.WEB, label: 'WEB' },
+  { clientType: ClientType.MWEB, label: 'MWEB' },
+  { clientType: ClientType.WEB_CREATOR, label: 'WEB_CREATOR' },
+  { clientType: ClientType.IOS, label: 'IOS' },
+  { clientType: ClientType.TV, label: 'TVHTML5' },
+  { clientType: ClientType.ANDROID_MUSIC, label: 'ANDROID_MUSIC' },
+  { clientType: ClientType.ANDROID, label: 'ANDROID' },
+];
+
+const FAILED_CLIENT_COOLDOWN_MS = 60_000;
+const failedPlaybackClientsUntil = new Map<string, number>();
+let lastSuccessfulPlaybackClient: ClientType | null = null;
+
 async function getPlaybackClient(clientType: ClientType): Promise<Innertube> {
   installYouTubePlayerInterpreter();
   const cached = playbackClientPromises.get(clientType);
@@ -345,10 +373,163 @@ async function getPlaybackClient(clientType: ClientType): Promise<Innertube> {
   return pending;
 }
 
+function playbackFailureKey(videoId: string, clientType: ClientType): string {
+  return videoId + ':' + String(clientType);
+}
+
+function prunePlaybackFailureCache(now = Date.now()): void {
+  if (failedPlaybackClientsUntil.size <= 240) return;
+  for (const [key, until] of failedPlaybackClientsUntil) {
+    if (until <= now) failedPlaybackClientsUntil.delete(key);
+  }
+  while (failedPlaybackClientsUntil.size > 240) {
+    const oldestKey = failedPlaybackClientsUntil.keys().next().value;
+    if (!oldestKey) break;
+    failedPlaybackClientsUntil.delete(oldestKey);
+  }
+}
+
+function markPlaybackClientFailed(videoId: string, clientType: ClientType): void {
+  const now = Date.now();
+  failedPlaybackClientsUntil.set(
+    playbackFailureKey(videoId, clientType),
+    now + FAILED_CLIENT_COOLDOWN_MS,
+  );
+  prunePlaybackFailureCache(now);
+}
+
+function orderedPlaybackClients(videoId: string): PlaybackClientCandidate[] {
+  const now = Date.now();
+  const available = PLAYBACK_CLIENTS.filter(({ clientType }) => {
+    const until = failedPlaybackClientsUntil.get(playbackFailureKey(videoId, clientType)) || 0;
+    return until <= now;
+  });
+  // Do not dead-end a track after a complete failed pass. Once all candidates
+  // are cooling down, allow a fresh pass so transient YouTube errors can recover.
+  const pool = available.length ? available : PLAYBACK_CLIENTS;
+  const ordered = lastSuccessfulPlaybackClient
+    ? [
+        ...pool.filter(({ clientType }) => clientType === lastSuccessfulPlaybackClient),
+        ...pool.filter(({ clientType }) => clientType !== lastSuccessfulPlaybackClient),
+      ]
+    : [...pool];
+  return ordered;
+}
+
+function shouldRefreshPlaybackClient(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || '');
+  return /status code\s*(?:400|403|408|429|5\d\d)|http\s*(?:400|403|408|429|5\d\d)|decipher|signature|player.{0,24}(?:script|metadata)|timed?\s*out|network/i.test(message);
+}
+
+function playbackErrorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error || 'unknown error');
+  return message.replace(/https?:\/\/\S+/gi, '[stream endpoint]').replace(/\s+/g, ' ').trim().slice(0, 180);
+}
+
+async function resolvePlaybackWithClient(
+  videoId: string,
+  clientType: ClientType,
+): Promise<{
+  url: string;
+  mimeType: string;
+  bitrate: number;
+  userAgent: string;
+  requestHeaders: Record<string, string>;
+}> {
+  const resolveOnce = async () => {
+    const client = await getPlaybackClient(clientType);
+    const format = await client.getStreamingData(videoId, {
+      type: 'audio',
+      quality: 'best',
+    });
+
+    const record = format as unknown as {
+      has_audio?: boolean;
+      mime_type?: string;
+      bitrate?: number;
+      url?: string;
+      signature_cipher?: string;
+      cipher?: string;
+    };
+    if (!record.has_audio) {
+      throw new YouTubeMusicError('Bu istemci oynatılabilir ses biçimi döndürmedi.');
+    }
+
+    const initialUrl = record.url ? new URL(record.url) : null;
+    const needsDecipher = Boolean(record.signature_cipher || record.cipher)
+      || Boolean(initialUrl?.searchParams.has('n'));
+    const rawUrl = needsDecipher || !record.url
+      ? await format.decipher(client.session.player)
+      : record.url;
+
+    if (!rawUrl) {
+      throw new YouTubeMusicError('İstemci doğrudan ses URL’si döndürmedi.');
+    }
+
+    const streamUrl = new URL(rawUrl);
+    const hostname = streamUrl.hostname.toLowerCase();
+    if (
+      streamUrl.protocol !== 'https:'
+      || (hostname !== 'googlevideo.com' && !hostname.endsWith('.googlevideo.com'))
+    ) {
+      throw new YouTubeMusicError('Güvenli Google Video ses akışı doğrulanamadı.');
+    }
+
+    const expires = Number(streamUrl.searchParams.get('expire'));
+    if (Number.isFinite(expires) && expires > 0 && expires * 1000 < Date.now() + 20_000) {
+      throw new YouTubeMusicError('YouTube kısa ömürlü ses bağlantısı zaten sona ermek üzere.');
+    }
+
+    const mimeType = String(record.mime_type || 'audio/mp4').split(';', 1)[0].trim().toLowerCase();
+    if (!mimeType.startsWith('audio/')) {
+      throw new YouTubeMusicError('YouTube video biçimi döndürdü; ses biçimi kabul edilmedi.');
+    }
+
+    const origin = clientType === ClientType.MUSIC
+      ? 'https://music.youtube.com'
+      : clientType === ClientType.MWEB
+        ? 'https://m.youtube.com'
+        : 'https://www.youtube.com';
+    const userAgent = client.session.context.client.userAgent
+      || 'com.google.android.youtube/21.03.36 (Linux; U; Android 16; en_US) gzip';
+
+    return {
+      url: streamUrl.toString(),
+      mimeType,
+      bitrate: Number(record.bitrate) || 0,
+      userAgent,
+      requestHeaders: {
+        Accept: '*/*',
+        Origin: origin,
+        Referer: origin + '/',
+        'User-Agent': userAgent,
+      },
+    };
+  };
+
+  try {
+    return await resolveOnce();
+  } catch (firstError) {
+    if (!shouldRefreshPlaybackClient(firstError)) throw firstError;
+
+    // One fresh session/player-script attempt handles stale client metadata,
+    // decipher changes and transient HTTP failures without retrying forever.
+    playbackClientPromises.delete(clientType);
+    try {
+      return await resolveOnce();
+    } catch (retryError) {
+      throw new YouTubeMusicError(
+        playbackErrorText(firstError) + ' (fresh-session retry: ' + playbackErrorText(retryError) + ')',
+      );
+    }
+  }
+}
+
 /**
- * Resolve an online audio format for the in-app player.
- * YouTube stream URLs are short-lived and must be resolved again when a track
- * is started; callers should not persist this URL as a permanent catalogue URL.
+ * Resolve a short-lived direct audio stream. Never persist these URLs as
+ * catalogue URLs: YouTube expires them and may change which client can play a
+ * particular video. Android first uses the native Media3/ArchiveTune resolver;
+ * if that client fails, this broader client ladder is used before giving up.
  */
 export async function resolveYouTubeMusicAudio(videoId: string): Promise<{
   url: string;
@@ -363,70 +544,37 @@ export async function resolveYouTubeMusicAudio(videoId: string): Promise<{
 
   const failures: string[] = [];
 
-  // Android first tries the native ArchiveTune/ZUNO resolver, which feeds
-  // the Media3 foreground service. If YouTube returns no direct audio format
-  // (or the native resolver otherwise fails), do not stop playback here:
-  // fall through to the same Android client ladder used by desktop/web.
   if (isAndroidNativePlayback()) {
     try {
-      return await zunoNativePlayback.resolveAudio({ videoId });
+      const nativeStream = await zunoNativePlayback.resolveAudio({ videoId });
+      const nativeUrl = new URL(nativeStream.url);
+      const nativeHost = nativeUrl.hostname.toLowerCase();
+      if (
+        nativeUrl.protocol !== 'https:'
+        || (nativeHost !== 'googlevideo.com' && !nativeHost.endsWith('.googlevideo.com'))
+      ) {
+        throw new YouTubeMusicError('Native çözümleyici güvenli Google Video bağlantısı döndürmedi.');
+      }
+      return nativeStream;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : 'Bilinmeyen native çözümleme hatası';
-      failures.push(`native: ${reason}`);
+      failures.push('native: ' + playbackErrorText(error));
     }
   }
 
-  // Prefer YouTube's Android playback clients. WEB_REMIX (ClientType.MUSIC)
-  // is useful for catalogue/search but is not a dependable media-playback
-  // client. YouTube can also change playback availability per client, so
-  // attempt a small direct-URL fallback ladder on every platform, including
-  // Android when its native resolver cannot provide a stream.
-  const playbackClients = [
-    ClientType.ANDROID_MUSIC,
-    ClientType.ANDROID_VR,
-    ClientType.ANDROID,
-  ];
-
-  for (const clientType of playbackClients) {
+  for (const candidate of orderedPlaybackClients(videoId)) {
     try {
-      const client = await getPlaybackClient(clientType);
-      const format = await client.getStreamingData(videoId, {
-        type: 'audio',
-        quality: 'best',
-      });
-
-      if (!format.has_audio) {
-        throw new YouTubeMusicError('Seçilen biçimde ses bulunamadı.');
-      }
-
-      const rawUrl = format.url || await format.decipher(client.session.player);
-      if (!rawUrl) {
-        throw new YouTubeMusicError('Doğrudan ses URL’si alınamadı.');
-      }
-
-      const streamUrl = new URL(rawUrl);
-      if (streamUrl.protocol !== 'https:' || !streamUrl.hostname.endsWith('.googlevideo.com')) {
-        throw new YouTubeMusicError('Güvenli bir Google Video ses akışı döndürülmedi.');
-      }
-
-      const userAgent = client.session.context.client.userAgent
-        || 'com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip';
-
-      return {
-        url: streamUrl.toString(),
-        mimeType: format.mime_type || 'audio/mp4',
-        bitrate: Number(format.bitrate) || 0,
-        userAgent,
-        requestHeaders: {},
-      };
+      const stream = await resolvePlaybackWithClient(videoId, candidate.clientType);
+      lastSuccessfulPlaybackClient = candidate.clientType;
+      failedPlaybackClientsUntil.delete(playbackFailureKey(videoId, candidate.clientType));
+      return stream;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
-      failures.push(`${clientType}: ${reason}`);
+      markPlaybackClientFailed(videoId, candidate.clientType);
+      failures.push(candidate.label + ': ' + playbackErrorText(error));
     }
   }
 
   throw new YouTubeMusicError(
-    'YouTube Music ses akışı hiçbir Android istemcisinden çözülemedi. ' + failures.join(' | ')
+    'YouTube Music ses akışı mevcut istemcilerle çözümlenemedi. ' + failures.join(' | '),
   );
 }
 
