@@ -233,6 +233,7 @@ public final class ZunoPlaybackPlugin extends Plugin {
             .putExtra("requestHeaders", call.getData().optJSONObject("requestHeaders") == null
                 ? "{}" : call.getData().optJSONObject("requestHeaders").toString());
         try {
+            ZunoPlaybackService.clearLastPlaybackError();
             ContextCompat.startForegroundService(getContext(), intent);
             call.resolve();
         } catch (Exception error) {
@@ -421,6 +422,11 @@ public final class ZunoPlaybackPlugin extends Plugin {
         }
         if (player != null && player.getPlayerError() != null) {
             state.put("errorMessage", player.getPlayerError().getMessage());
+        } else {
+            String startupError = ZunoPlaybackService.getLastPlaybackError();
+            if (startupError != null && !startupError.isEmpty()) {
+                state.put("errorMessage", startupError);
+            }
         }
         call.resolve(state);
     }
