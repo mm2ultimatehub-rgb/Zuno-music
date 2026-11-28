@@ -190,6 +190,15 @@ if (!gradle.includes('androidx.media3:media3-exoplayer')) {
   gradle = gradle.slice(0, dependenciesBlock.close) + media3Dependencies + gradle.slice(dependenciesBlock.close);
 }
 
+
+const currentDependenciesBlock = locateBlock(gradle, /\\bdependencies\\s*\\{/);
+if (!currentDependenciesBlock) throw new Error('Could not re-locate Android dependencies block.');
+if (!gradle.includes('com.squareup.okhttp3:okhttp')) {
+  gradle = gradle.slice(0, currentDependenciesBlock.close)
+    + "\\n    implementation 'com.squareup.okhttp3:okhttp:5.5.1'\\n"
+    + gradle.slice(currentDependenciesBlock.close);
+}
+
 // AGP 9 rejects the legacy ProGuard default file because it disables R8 optimizations.
 gradle = gradle.replace(
   /getDefaultProguardFile\(\s*['"]proguard-android\.txt['"]\s*\)/g,
