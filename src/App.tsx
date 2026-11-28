@@ -1127,10 +1127,7 @@ export default function App() {
               setIsPlaying(false);
               setActiveTrackId('');
               void zunoNativePlayback.stop().catch(() => undefined);
-              void handoffToMainZunoPlayer(
-                foregroundFailedTrack,
-                'Android medya servisi ön plan durumuna geçemedi.'
-              );
+              showToast('Android medya servisi ön plan durumuna geçemedi. Ana ZUNO otomatik açılmadı.');
             } else {
               showToast('Android medya servisi arka plan moduna geçemedi.');
             }
@@ -1145,7 +1142,7 @@ export default function App() {
             if (failedTrack?.provider === 'youtube-music') {
               if (isAndroidNativePlayback()) {
                 setSelectedYoutubeVideo(null);
-                void handoffToMainZunoPlayer(failedTrack, state.errorMessage);
+                showToast(`ZUNO Music içinde ses akışı başlatılamadı. Ana ZUNO otomatik açılmadı. ${state.errorMessage}`);
               } else {
                 setSelectedYoutubeVideo(youtubeVideoFromTrack(failedTrack));
                 showToast(`Ses akışı başarısız oldu. Resmî YouTube oynatıcısı açılıyor. ${state.errorMessage}`);
@@ -1184,7 +1181,7 @@ export default function App() {
       }
     }, nativePlaybackActive ? 650 : 250);
     return () => window.clearInterval(id);
-  }, [activeTrackId, allTracks, handoffToMainZunoPlayer, isPlaying, nativePlaybackActive, playbackRate, showToast]);
+  }, [activeTrackId, allTracks, isPlaying, nativePlaybackActive, playbackRate, showToast]);
 
   // Sleep timer countdown loop
   useEffect(() => {
