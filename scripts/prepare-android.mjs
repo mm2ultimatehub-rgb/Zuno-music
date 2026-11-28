@@ -45,27 +45,31 @@ function locateBlock(source, pattern, startAt = 0) {
   return null;
 }
 
-// AGP 9.6.0 provides Kotlin 2.4 built-in support directly, so no standalone Kotlin plugin
-// or separately pinned Kotlin Gradle plugin is needed.
+// AGP 9.5.1 has built-in Kotlin support. Pin its built-in compiler to 2.4.21
+// so it can read the Kotlin 2.4 metadata used by the QuickJS dependency.
+// Do not apply org.jetbrains.kotlin.android in either Android module.
 const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
 // Match the API 37 / Android Gradle Plugin toolchain used by the main ZUNO
 // app and required by the pinned QuickJS Android artifact.
 rootGradle = rootGradle.replace(
-  /com\.android\.tools\.build:gradle:[0-9.]+/,
-  'com.android.tools.build:gradle:9.6.0',
+  /com\\.android\\.tools\\.build:gradle:[0-9.]+/,
+  'com.android.tools.build:gradle:9.5.1',
 );
-rootGradle = rootGradle.replace(
-  /^\s*classpath ['"]org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^'"]+['"]\s*\r?\n/gm,
-  '',
-);
+if (!rootGradle.includes('kotlin-gradle-plugin')) {
+  const rootDependencies = locateBlock(rootGradle, /dependencies\\s*\\{/);
+  if (!rootDependencies) throw new Error('Could not locate Android root Gradle dependencies.');
+  rootGradle = rootGradle.slice(0, rootDependencies.close)
+    + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\\n"
+    + rootGradle.slice(rootDependencies.close);
+}
 fs.writeFileSync(rootGradlePath, rootGradle);
 
 const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrapper.properties');
 let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
 wrapperProperties = wrapperProperties.replace(
-  /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/,
-  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.8.2-bin.zip',
+  /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\\.zip/,
+  'distributionUrl=https\\\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip',
 );
 fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
 
