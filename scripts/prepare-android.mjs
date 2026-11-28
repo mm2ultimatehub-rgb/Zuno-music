@@ -1231,6 +1231,7 @@ import androidx.media3.exoplayer.offline.DownloadManager;
 import androidx.media3.exoplayer.offline.DownloadService;
 import androidx.media3.exoplayer.scheduler.PlatformScheduler;
 import androidx.media3.exoplayer.scheduler.Scheduler;
+import ${appId}.R;
 import java.util.List;
 
 public final class ZunoDownloadService extends DownloadService {
