@@ -749,8 +749,11 @@ export default function App() {
         if (!completed) throw new Error('ZUNO bağlantısı açılamadı.');
         showToast('Parça ana ZUNO uygulamasının arka plan oynatıcısına aktarıldı.');
         return true;
-      } catch {
-        showToast(`Arka plan için ana ZUNO uygulaması v16.0.20 veya üzeri gerekli. Ayrıntı: ${reason}`);
+      } catch (launchError) {
+        const launchReason = launchError instanceof Error
+          ? launchError.message
+          : 'Ana ZUNO bağlantısı açılamadı.';
+        showToast(`Parça ana ZUNO'ya aktarılamadı. Ana uygulamada v16.0.20+ ve zuno://play bağlantısı gerekir. Aktarım: ${launchReason} | Ses akışı: ${reason}`);
         return false;
       }
     },
