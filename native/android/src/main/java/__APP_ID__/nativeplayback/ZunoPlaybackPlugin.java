@@ -391,6 +391,27 @@ public final class ZunoPlaybackPlugin extends Plugin {
         state.put("positionMs", player == null ? 0L : player.getCurrentPosition());
         long duration = player == null ? 0L : player.getDuration();
         state.put("durationMs", duration < 0L ? 0L : duration);
+
+        JSArray queue = new JSArray();
+        if (player != null) {
+            for (int index = 0; index < player.getMediaItemCount(); index++) {
+                MediaItem queuedItem = player.getMediaItemAt(index);
+                MediaMetadata queuedMetadata = queuedItem.mediaMetadata;
+                JSObject queuedTrack = new JSObject();
+                queuedTrack.put("id", queuedItem.mediaId);
+                queuedTrack.put("title", queuedMetadata.title == null ? "" : queuedMetadata.title.toString());
+                queuedTrack.put("artist", queuedMetadata.artist == null ? "" : queuedMetadata.artist.toString());
+                queuedTrack.put("album", queuedMetadata.albumTitle == null ? "" : queuedMetadata.albumTitle.toString());
+                queuedTrack.put("artworkUrl", queuedMetadata.artworkUri == null ? "" : queuedMetadata.artworkUri.toString());
+                queue.put(queuedTrack);
+            }
+        }
+        state.put("queue", queue);
+        state.put("repeatMode", player == null || player.getRepeatMode() == Player.REPEAT_MODE_ALL
+            ? "all"
+            : (player.getRepeatMode() == Player.REPEAT_MODE_ONE ? "one" : "off"));
+        state.put("shuffleEnabled", player != null && player.getShuffleModeEnabled());
+
         if (player != null && player.getCurrentMediaItem() != null) {
             MediaItem currentItem = player.getCurrentMediaItem();
             state.put("currentMediaId", currentItem.mediaId);
