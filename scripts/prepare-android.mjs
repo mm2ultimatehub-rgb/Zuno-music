@@ -216,12 +216,19 @@ gradle = gradle.replace(
 );
 
 const playbackAuthDependencies = [
-  "androidx.annotation:annotation:1.11.0",
-  "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0",
-  "com.jakewharton.timber:timber:5.0.1",
+  'androidx.annotation:annotation:1.11.0',
+  'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0',
+  'com.jakewharton.timber:timber:5.0.1',
 ];
 for (const dependency of playbackAuthDependencies) {
-  const coordinate = dependency.split(":").slice(0, 2).join(":").replace(/[.*+?^${}()|[\]\\]/g, "\\fs.writeFileSync(appGradlePath, gradle);");
+  if (!gradle.includes(`implementation '${dependency}'`) && !gradle.includes(`implementation "${dependency}"`)) {
+    gradle = gradle.replace(
+      appDependenciesMarker,
+      (match) => match + "\n    implementation '" + dependency + "'",
+    );
+  }
+}
+fs.writeFileSync(appGradlePath, gradle);");
   if (!new RegExp("implementation\\s+['\\"]" + coordinate + ":").test(gradle)) {
     gradle = gradle.replace(
       appDependenciesMarker,
@@ -871,7 +878,6 @@ import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiResolver
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiStreamRequest
 import okhttp3.Dns
 import org.json.JSONObject
-import moe.rukamori.archivetune.utils.potoken.PoTokenResult
 
 /**
  * ArchiveTune's native YouTube audio path:
