@@ -33,6 +33,7 @@ interface DiscoverViewProps {
   onCategoryChange: (cat: SearchCategory) => void;
   searchHistory: string[];
   onSubmitSearch: (q: string) => void;
+  onOpenYouTubeMusicSite: () => void;
   onClearHistory: () => void;
   activeTrackId: string;
   onPlayTrack: (track: Track, contextIds?: string[]) => void;
@@ -62,6 +63,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onCategoryChange,
   searchHistory,
   onSubmitSearch,
+  onOpenYouTubeMusicSite,
   onClearHistory,
   activeTrackId,
   onPlayTrack,
@@ -164,6 +166,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           </button>
         </div>
       </form>
+
+      <button
+        type="button"
+        onClick={onOpenYouTubeMusicSite}
+        className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${darkMode ? 'border-white/10 bg-[#11151e] hover:bg-white/[0.06]' : 'border-slate-200 bg-white hover:bg-slate-50 shadow-sm'}`}
+      >
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold">{tr("YouTube Music'i aç")}</span>
+          <span className="mt-1 block text-xs opacity-60">{tr('Resmî site · Tarayıcıda arka plan oynatımı')}</span>
+        </span>
+        <ExternalLink className="h-4 w-4 shrink-0 opacity-65" />
+      </button>
 
       {(remoteLoading || remoteError) && (
         <div
