@@ -25,12 +25,11 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 /**
- * Persistent Media3 download cache. Each queued item is resolved again immediately
- * before downloading because YouTube's signed GoogleVideo URLs expire.
+ * Persistent Media3 download cache. The UI resolves a fresh short-lived stream
+ * immediately before enqueue/retry; this worker transfers it into the shared cache.
  */
 public final class ZunoDownloadEngine {
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newFixedThreadPool(2);
@@ -84,19 +83,23 @@ public final class ZunoDownloadEngine {
 
     private static Downloader createDownloader(Context context, DownloadRequest original) {
         try {
-            JSONObject track = new JSONObject(new String(original.data, StandardCharsets.UTF_8));
+            JSONObject payload = new JSONObject(new String(original.data, StandardCharsets.UTF_8));
+            JSONObject track = payload.optJSONObject("track");
+            JSONObject resolved = payload.optJSONObject("stream");
+            if (track == null || resolved == null) {
+                throw new IOException("This queued download needs a fresh stream. Open ZUNO Music and retry it.");
+            }
             String videoId = track.optString("providerTrackId", "");
             if (!videoId.matches("[A-Za-z0-9_-]{11}")) {
-                throw new IOException("Saved YouTube video ID is invalid.");
+                throw new IOException("Saved YouTube Music track ID is invalid.");
             }
-            JSONObject resolved = YoutubeAudioResolver.resolveForDownload(context, videoId)
-                .get(90, TimeUnit.SECONDS);
+
             String url = resolved.optString("url", "");
             Uri uri = Uri.parse(url);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
             if (!"https".equalsIgnoreCase(uri.getScheme()) ||
                 !(host.equals("googlevideo.com") || host.endsWith(".googlevideo.com"))) {
-                throw new IOException("The download resolver did not return a valid GoogleVideo audio URL.");
+                throw new IOException("The saved audio URL is not a valid HTTPS GoogleVideo stream.");
             }
 
             Map<String, String> requestHeaders = new HashMap<>();
