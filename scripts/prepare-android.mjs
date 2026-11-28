@@ -120,7 +120,7 @@ android {
 
 dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
-    implementation 'com.squareup.okhttp3:okhttp:5.5.1'
+    api 'com.squareup.okhttp3:okhttp:5.5.1'
     implementation 'io.github.dokar3:quickjs-kt:1.0.18'
 }
 `);
@@ -191,12 +191,22 @@ if (!gradle.includes('androidx.media3:media3-exoplayer')) {
 }
 
 
-const currentDependenciesBlock = locateBlock(gradle, /\bdependencies\s*\{/);
-if (!currentDependenciesBlock) throw new Error('Could not re-locate Android dependencies block.');
-if (!gradle.includes('com.squareup.okhttp3:okhttp')) {
-  gradle = gradle.slice(0, currentDependenciesBlock.close)
-    + "\n    implementation 'com.squareup.okhttp3:okhttp:5.5.1'\n"
-    + gradle.slice(currentDependenciesBlock.close);
+// The resolver exposes okhttp3.Dns in its public API and the app imports it
+// directly. Publish the resolver dependency and ensure the app's compile classpath
+// declares OkHttp explicitly (do not rely on a substring check that can match comments).
+const okhttpDependency = /^\s*(?:api|implementation)\s+['"]com\.squareup\.okhttp3:okhttp:[^'"]+['"]/m;
+const appDependenciesMarker = /^\s*dependencies\s*\{\s*$/m;
+if (!okhttpDependency.test(gradle)) {
+  if (!appDependenciesMarker.test(gradle)) {
+    throw new Error('Could not locate the Android app dependencies block for OkHttp.');
+  }
+  gradle = gradle.replace(
+    appDependenciesMarker,
+    (match) => match + "\n    implementation 'com.squareup.okhttp3:okhttp:5.5.1'",
+  );
+}
+if (!okhttpDependency.test(gradle)) {
+  throw new Error('OkHttp dependency was not added to the Android app compile classpath.');
 }
 
 // AGP 9 rejects the legacy ProGuard default file because it disables R8 optimizations.
