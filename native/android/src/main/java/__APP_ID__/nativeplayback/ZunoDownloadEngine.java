@@ -1,0 +1,147 @@
+package __APP_ID__.nativeplayback;
+
+import android.content.Context;
+import android.net.Uri;
+import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.cache.Cache;
+import androidx.media3.datasource.cache.CacheDataSink;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.NoOpCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex;
+import androidx.media3.exoplayer.offline.DefaultDownloaderFactory;
+import androidx.media3.exoplayer.offline.DownloadManager;
+import androidx.media3.exoplayer.offline.DownloadRequest;
+import androidx.media3.exoplayer.offline.Downloader;
+import androidx.media3.exoplayer.offline.DownloaderFactory;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONObject;
+
+/**
+ * Persistent Media3 download cache. Each queued item is resolved again immediately
+ * before downloading because YouTube's signed GoogleVideo URLs expire.
+ */
+public final class ZunoDownloadEngine {
+    private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newFixedThreadPool(2);
+    private static volatile StandaloneDatabaseProvider databaseProvider;
+    private static volatile SimpleCache downloadCache;
+    private static volatile DownloadManager downloadManager;
+
+    private ZunoDownloadEngine() {}
+
+    public static synchronized DownloadManager getDownloadManager(Context context) {
+        if (downloadManager != null) return downloadManager;
+        Context app = context.getApplicationContext();
+        databaseProvider = new StandaloneDatabaseProvider(app);
+        downloadCache = new SimpleCache(
+            new File(app.getFilesDir(), "zuno-offline-audio"),
+            new NoOpCacheEvictor(),
+            databaseProvider
+        );
+        DownloaderFactory resolvingFactory = request -> createDownloader(app, request);
+        downloadManager = new DownloadManager(
+            app,
+            new DefaultDownloadIndex(databaseProvider, "zuno_offline_downloads"),
+            resolvingFactory
+        );
+        downloadManager.setMaxParallelDownloads(2);
+        downloadManager.setMinRetryCount(3);
+        return downloadManager;
+    }
+
+    public static Cache getDownloadCache(Context context) {
+        getDownloadManager(context);
+        return downloadCache;
+    }
+
+    public static DataSource.Factory createPlaybackDataSource(
+        Context context,
+        String userAgent,
+        Map<String, String> headers
+    ) {
+        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent == null || userAgent.isEmpty()
+                ? "ZUNO Music Android" : userAgent)
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(headers == null ? new HashMap<>() : headers);
+        return new CacheDataSource.Factory()
+            .setCache(getDownloadCache(context))
+            .setUpstreamDataSourceFactory(new DefaultDataSource.Factory(context, httpFactory))
+            .setCacheWriteDataSinkFactory(null)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+    }
+
+    private static Downloader createDownloader(Context context, DownloadRequest original) {
+        try {
+            JSONObject track = new JSONObject(new String(original.data, StandardCharsets.UTF_8));
+            String videoId = track.optString("providerTrackId", "");
+            if (!videoId.matches("[A-Za-z0-9_-]{11}")) {
+                throw new IOException("Saved YouTube video ID is invalid.");
+            }
+            JSONObject resolved = YoutubeAudioResolver.resolveForDownload(context, videoId)
+                .get(90, TimeUnit.SECONDS);
+            String url = resolved.optString("url", "");
+            Uri uri = Uri.parse(url);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) ||
+                !(host.equals("googlevideo.com") || host.endsWith(".googlevideo.com"))) {
+                throw new IOException("The download resolver did not return a valid GoogleVideo audio URL.");
+            }
+
+            Map<String, String> requestHeaders = new HashMap<>();
+            JSONObject rawHeaders = resolved.optJSONObject("requestHeaders");
+            if (rawHeaders != null) {
+                Iterator<String> names = rawHeaders.keys();
+                while (names.hasNext()) {
+                    String name = names.next();
+                    String value = rawHeaders.optString(name, "");
+                    String lower = name.toLowerCase(java.util.Locale.ROOT);
+                    if (name.isEmpty() || value.isEmpty() ||
+                        lower.equals("user-agent") || lower.equals("host") ||
+                        lower.equals("connection") || lower.equals("content-length") ||
+                        name.indexOf('\\r') >= 0 || name.indexOf('\\n') >= 0 ||
+                        value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) {
+                        continue;
+                    }
+                    requestHeaders.put(name, value);
+                }
+            }
+            String userAgent = resolved.optString("userAgent", "ZUNO Music Android");
+            DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgent)
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(requestHeaders);
+            DataSource.Factory upstream = new DefaultDataSource.Factory(context, httpFactory);
+            CacheDataSource.Factory cacheFactory = new CacheDataSource.Factory()
+                .setCache(getDownloadCache(context))
+                .setUpstreamDataSourceFactory(upstream)
+                .setCacheWriteDataSinkFactory(
+                    new CacheDataSink.Factory()
+                        .setCache(getDownloadCache(context))
+                        .setBufferSize(256 * 1024)
+                )
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+
+            DownloadRequest freshRequest = new DownloadRequest.Builder(original.id, uri)
+                .setMimeType(resolved.optString("mimeType", "audio/mp4"))
+                .setCustomCacheKey(original.customCacheKey == null ? original.id : original.customCacheKey)
+                .setData(original.data)
+                .build();
+            return new DefaultDownloaderFactory(cacheFactory, DOWNLOAD_EXECUTOR)
+                .createDownloader(freshRequest);
+        } catch (Exception error) {
+            throw new IllegalStateException("Could not prepare the YouTube Music offline download.", error);
+        }
+    }
+}
