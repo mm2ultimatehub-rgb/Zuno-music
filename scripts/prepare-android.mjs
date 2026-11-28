@@ -70,7 +70,7 @@ if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
     const buildscriptText = rootGradle.slice(buildscriptBlock.open + 1, buildscriptBlock.close);
     if (!/\brepositories\s*\{/.test(buildscriptText)) {
       rootGradle = rootGradle.slice(0, buildscriptBlock.close)
-        + "\\n    repositories { google(); mavenCentral() }\\n"
+        + "\n    repositories { google(); mavenCentral() }\n"
         + rootGradle.slice(buildscriptBlock.close);
     }
 
@@ -78,7 +78,7 @@ if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
     const rootDependencies = locateBlock(rootGradle, /\bdependencies\s*\{/, refreshedBuildscript.open + 1);
     if (rootDependencies && rootDependencies.start < refreshedBuildscript.close) {
       rootGradle = rootGradle.slice(0, rootDependencies.close)
-        + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\\n"
+        + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\n"
         + rootGradle.slice(rootDependencies.close);
     } else {
       rootGradle = rootGradle.slice(0, refreshedBuildscript.close)
