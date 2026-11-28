@@ -780,6 +780,7 @@ export default function App() {
             album: track.album,
             artworkUrl: track.coverUrl,
             userAgent: stream.userAgent,
+            requestHeaders: stream.requestHeaders,
           };
           await zunoNativePlayback.play(currentNativeTrack);
           if (requestId !== youtubePlaybackRequestRef.current) {
@@ -803,6 +804,7 @@ export default function App() {
                   album: queuedTrack.album,
                   artworkUrl: queuedTrack.coverUrl,
                   userAgent: queuedStream.userAgent,
+                  requestHeaders: queuedStream.requestHeaders,
                 },
                 appTrack: {
                   ...queuedTrack,
@@ -852,7 +854,6 @@ export default function App() {
         void zunoNativePlayback.stop().catch(() => undefined);
         const reason = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
         if (isAndroidNativePlayback()) {
-          setSelectedYoutubeVideo(null);
           setSelectedYoutubeVideo(null);
           showToast(`ZUNO Music içinde ses akışı başlatılamadı. Ana ZUNO otomatik açılmadı. ${reason}`);
         } else {
