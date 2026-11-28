@@ -1,11 +1,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const appGradlePath = path.resolve('android/app/build.gradle');
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
 
 if (!fs.existsSync(appGradlePath) || !fs.existsSync(manifestPath)) {
   throw new Error('Capacitor Android project was not generated before prepare-android.');
+}
+
+// Pin the Android-native YouTube resolver module used by the main ZUNO app.
+const resolverProjectPath = path.resolve('android/zuno-obfuscator');
+const resolverCommit = 'f5fd8ee448b139cfa7bfe64f045ba2ac17369a08';
+if (!fs.existsSync(path.join(resolverProjectPath, 'src/main/assets/youtubei/youtubei.bundle.js'))) {
+  fs.rmSync(resolverProjectPath, { recursive: true, force: true });
+  fs.mkdirSync(resolverProjectPath, { recursive: true });
+  execFileSync('git', ['init', resolverProjectPath], { stdio: 'inherit' });
+  execFileSync('git', ['-C', resolverProjectPath, 'remote', 'add', 'origin', 'https://github.com/mm2ultimatehub-rgb/ZUNO-Obfuscator.git'], { stdio: 'inherit' });
+  execFileSync('git', ['-C', resolverProjectPath, 'fetch', '--depth=1', 'origin', resolverCommit], { stdio: 'inherit' });
+  execFileSync('git', ['-C', resolverProjectPath, 'checkout', '--detach', 'FETCH_HEAD'], { stdio: 'inherit' });
 }
 
 const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -32,7 +45,108 @@ function locateBlock(source, pattern, startAt = 0) {
   return null;
 }
 
+// AGP 9.5.1 has built-in Kotlin support. Pin its built-in compiler to 2.4.21
+// so it can read the Kotlin 2.4 metadata used by the QuickJS dependency.
+// Do not apply org.jetbrains.kotlin.android in either Android module.
+const rootGradlePath = path.resolve('android/build.gradle');
+let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
+// Match the API 37 / Android Gradle Plugin toolchain used by the main ZUNO
+// app and required by the pinned QuickJS Android artifact.
+rootGradle = rootGradle.replace(
+  /com\.android\.tools\.build:gradle:[0-9.]+/,
+  'com.android.tools.build:gradle:9.5.1',
+);
+if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
+  const buildscriptBlock = locateBlock(rootGradle, /\bbuildscript\s*\{/);
+  if (!buildscriptBlock) {
+    // Some Capacitor templates use the plugins DSL and have no root buildscript block.
+    // Add an isolated buildscript block with the repositories needed by the Kotlin plugin.
+    rootGradle = `buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21' }
+}
+` + rootGradle;
+  } else {
+    const buildscriptText = rootGradle.slice(buildscriptBlock.open + 1, buildscriptBlock.close);
+    if (!/\brepositories\s*\{/.test(buildscriptText)) {
+      rootGradle = rootGradle.slice(0, buildscriptBlock.close)
+        + "\n    repositories { google(); mavenCentral() }\n"
+        + rootGradle.slice(buildscriptBlock.close);
+    }
+
+    const refreshedBuildscript = locateBlock(rootGradle, /\bbuildscript\s*\{/);
+    const rootDependencies = locateBlock(rootGradle, /\bdependencies\s*\{/, refreshedBuildscript.open + 1);
+    if (rootDependencies && rootDependencies.start < refreshedBuildscript.close) {
+      rootGradle = rootGradle.slice(0, rootDependencies.close)
+        + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\n"
+        + rootGradle.slice(rootDependencies.close);
+    } else {
+      rootGradle = rootGradle.slice(0, refreshedBuildscript.close)
+        + "\n    dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21' }\n"
+        + rootGradle.slice(refreshedBuildscript.close);
+    }
+  }
+}
+fs.writeFileSync(rootGradlePath, rootGradle);
+
+const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrapper.properties');
+let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
+wrapperProperties = wrapperProperties.replace(
+  /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/,
+  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip',
+);
+fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
+
+const variablesPath = path.resolve('android/variables.gradle');
+let variables = fs.readFileSync(variablesPath, 'utf8');
+variables = variables.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 37');
+variables = variables.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
+fs.writeFileSync(variablesPath, variables);
+
+const resolverBuildFile = path.join(resolverProjectPath, 'build.gradle.kts');
+fs.rmSync(resolverBuildFile, { force: true });
+fs.writeFileSync(path.join(resolverProjectPath, 'build.gradle'), `
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'moe.rukamori.archivetune.morideobfuscator'
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig { minSdkVersion rootProject.ext.minSdkVersion }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
+    api 'com.squareup.okhttp3:okhttp:5.5.1'
+    implementation 'io.github.dokar3:quickjs-kt:1.0.18'
+}
+`);
+
+const settingsPath = path.resolve('android/settings.gradle');
+let settings = fs.readFileSync(settingsPath, 'utf8');
+if (!settings.includes("include ':zuno-obfuscator'")) {
+  settings += "\ninclude ':zuno-obfuscator'\nproject(':zuno-obfuscator').projectDir = new File('./zuno-obfuscator')\n";
+  fs.writeFileSync(settingsPath, settings);
+}
+
 let gradle = fs.readFileSync(appGradlePath, 'utf8');
+if (!gradle.includes("implementation project(':zuno-obfuscator')")) {
+  const moduleDependencies = locateBlock(gradle, /dependencies\s*\{/);
+  if (!moduleDependencies) throw new Error('Could not locate app dependencies for native YouTube resolver.');
+  gradle = gradle.slice(0, moduleDependencies.close)
+    + "\n    implementation project(':zuno-obfuscator')\n"
+    + gradle.slice(moduleDependencies.close);
+}
+if (!gradle.includes("sourceCompatibility JavaVersion.VERSION_21")) {
+  const androidConfig = locateBlock(gradle, /android\s*\{/);
+  if (!androidConfig) throw new Error('Could not locate Android app configuration for Kotlin.');
+  gradle = gradle.slice(0, androidConfig.close)
+    + "\n    compileOptions { sourceCompatibility JavaVersion.VERSION_21; targetCompatibility JavaVersion.VERSION_21 }\n"
+    + gradle.slice(androidConfig.close);
+}
 const defaultConfig = locateBlock(gradle, /\bdefaultConfig\s*\{/);
 if (!defaultConfig) throw new Error('Could not locate Android defaultConfig block.');
 const defaultBody = gradle.slice(defaultConfig.open + 1, defaultConfig.close)
@@ -75,6 +189,31 @@ if (!gradle.includes('androidx.media3:media3-exoplayer')) {
 `;
   gradle = gradle.slice(0, dependenciesBlock.close) + media3Dependencies + gradle.slice(dependenciesBlock.close);
 }
+
+
+// The resolver exposes okhttp3.Dns in its public API and the app imports it
+// directly. Publish the resolver dependency and ensure the app's compile classpath
+// declares OkHttp explicitly (do not rely on a substring check that can match comments).
+const okhttpDependency = /^\s*(?:api|implementation)\s+['"]com\.squareup\.okhttp3:okhttp:[^'"]+['"]/m;
+const appDependenciesMarker = /^\s*dependencies\s*\{\s*$/m;
+if (!okhttpDependency.test(gradle)) {
+  if (!appDependenciesMarker.test(gradle)) {
+    throw new Error('Could not locate the Android app dependencies block for OkHttp.');
+  }
+  gradle = gradle.replace(
+    appDependenciesMarker,
+    (match) => match + "\n    implementation 'com.squareup.okhttp3:okhttp:5.5.1'",
+  );
+}
+if (!okhttpDependency.test(gradle)) {
+  throw new Error('OkHttp dependency was not added to the Android app compile classpath.');
+}
+
+// AGP 9 rejects the legacy ProGuard default file because it disables R8 optimizations.
+gradle = gradle.replace(
+  /getDefaultProguardFile\(\s*['"]proguard-android\.txt['"]\s*\)/g,
+  "getDefaultProguardFile('proguard-android-optimize.txt')",
+);
 
 fs.writeFileSync(appGradlePath, gradle);
 
@@ -131,6 +270,7 @@ const permissions = [
   'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
   'android.permission.WAKE_LOCK',
   'android.permission.INTERNET',
+  'android.permission.ACCESS_NETWORK_STATE',
 ];
 for (const permission of permissions) {
   const declaration = `<uses-permission android:name="${permission}" />`;
@@ -176,7 +316,10 @@ import androidx.media3.session.MediaSessionService;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 public final class ZunoPlaybackService extends MediaSessionService {
     public static final String ACTION_PLAY = "${appId}.PLAY";
@@ -193,6 +336,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
     private ExoPlayer player;
     private MediaSession mediaSession;
     private String playerUserAgent;
+    private String playerHeadersKey;
 
     @Override
     public void onCreate() {
@@ -200,11 +344,14 @@ public final class ZunoPlaybackService extends MediaSessionService {
         instance = this;
     }
 
-    private void ensurePlayer(String userAgent) {
+    private void ensurePlayer(String userAgent, String requestHeadersJson) {
         String selectedUserAgent = userAgent == null || userAgent.trim().isEmpty()
             ? FALLBACK_USER_AGENT
             : userAgent.trim();
-        if (player != null && selectedUserAgent.equals(playerUserAgent)) return;
+        Map<String, String> requestHeaders = parseRequestHeaders(requestHeadersJson);
+        String selectedHeadersKey = new JSONObject(requestHeaders).toString();
+        if (player != null && selectedUserAgent.equals(playerUserAgent)
+            && selectedHeadersKey.equals(playerHeadersKey)) return;
 
         if (mediaSession != null) {
             mediaSession.release();
@@ -217,7 +364,8 @@ public final class ZunoPlaybackService extends MediaSessionService {
 
         DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
             .setUserAgent(selectedUserAgent)
-            .setAllowCrossProtocolRedirects(true);
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(requestHeaders);
         DefaultDataSource.Factory dataSourceFactory = new DefaultDataSource.Factory(this, httpFactory);
         player = new ExoPlayer.Builder(this)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
@@ -243,6 +391,29 @@ public final class ZunoPlaybackService extends MediaSessionService {
             }
         });
         playerUserAgent = selectedUserAgent;
+        playerHeadersKey = selectedHeadersKey;
+    }
+
+    private static Map<String, String> parseRequestHeaders(String rawHeaders) {
+        Map<String, String> result = new HashMap<>();
+        try {
+            JSONObject json = new JSONObject(rawHeaders == null ? "{}" : rawHeaders);
+            Iterator<String> names = json.keys();
+            while (names.hasNext()) {
+                String name = names.next();
+                String value = json.optString(name, "");
+                String normalized = name.toLowerCase(java.util.Locale.ROOT);
+                if (name.isEmpty() || value.isEmpty()
+                    || name.indexOf('\\r') >= 0 || name.indexOf('\\n') >= 0
+                    || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0
+                    || normalized.equals("user-agent") || normalized.equals("host")
+                    || normalized.equals("connection") || normalized.equals("content-length")) continue;
+                result.put(name, value);
+            }
+        } catch (Exception ignored) {
+            // Invalid optional headers must not prevent playback.
+        }
+        return result;
     }
 
     private MediaItem createQueueItem(JSONObject data) {
@@ -303,7 +474,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
             if (ACTION_PLAY.equals(action)) {
                 String url = intent.getStringExtra("url");
                 if (url != null && url.startsWith("https://")) {
-                    ensurePlayer(intent.getStringExtra("userAgent"));
+                    ensurePlayer(intent.getStringExtra("userAgent"), intent.getStringExtra("requestHeaders"));
                     MediaMetadata metadata = new MediaMetadata.Builder()
                         .setTitle(intent.getStringExtra("title"))
                         .setArtist(intent.getStringExtra("artist"))
@@ -419,6 +590,29 @@ import org.json.JSONArray;
 @CapacitorPlugin(name = "ZunoPlayback")
 public final class ZunoPlaybackPlugin extends Plugin {
     @PluginMethod
+    public void resolveAudio(PluginCall call) {
+        String videoId = call.getString("videoId");
+        if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) {
+            call.reject("A valid YouTube video ID is required.");
+            return;
+        }
+        YoutubeAudioResolver.resolve(getContext(), videoId).whenComplete((result, error) -> {
+            if (error != null) {
+                Throwable cause = error.getCause() == null ? error : error.getCause();
+                Exception exception = cause instanceof Exception
+                    ? (Exception) cause : new Exception(cause);
+                call.reject("Native YouTube audio resolution failed: " + cause.getMessage(), exception);
+                return;
+            }
+            try {
+                call.resolve(new JSObject(result.toString()));
+            } catch (org.json.JSONException jsonError) {
+                call.reject("Could not convert the resolved audio stream to JSON.", jsonError);
+            }
+        });
+    }
+
+    @PluginMethod
     public void play(PluginCall call) {
         String url = call.getString("url");
         if (url == null || !url.startsWith("https://")) {
@@ -433,7 +627,9 @@ public final class ZunoPlaybackPlugin extends Plugin {
             .putExtra("artist", call.getString("artist", ""))
             .putExtra("album", call.getString("album", ""))
             .putExtra("artworkUrl", call.getString("artworkUrl", ""))
-            .putExtra("userAgent", call.getString("userAgent", ""));
+            .putExtra("userAgent", call.getString("userAgent", ""))
+            .putExtra("requestHeaders", call.getData().optJSONObject("requestHeaders") == null
+                ? "{}" : call.getData().optJSONObject("requestHeaders").toString());
         try {
             ContextCompat.startForegroundService(getContext(), intent);
             call.resolve();
@@ -598,6 +794,99 @@ public final class ZunoPlaybackPlugin extends Plugin {
 
 fs.writeFileSync(path.join(nativePackagePath, 'ZunoPlaybackService.java'), serviceSource);
 fs.writeFileSync(path.join(nativePackagePath, 'ZunoPlaybackPlugin.java'), pluginSource);
+
+const resolverSource = `package ${appId}.nativeplayback
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.util.Log
+import java.util.TimeZone
+import java.util.concurrent.CompletableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiAudioQuality
+import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiNetworkConfiguration
+import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiResolutionPriority
+import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiResolver
+import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiStreamRequest
+import okhttp3.Dns
+import org.json.JSONObject
+
+object YoutubeAudioResolver {
+    private const val TAG = "ZunoYoutubeResolver"
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var resolver: YoutubeiResolver? = null
+
+    private fun getResolver(context: Context): YoutubeiResolver {
+        resolver?.let { return it }
+        synchronized(this) {
+            resolver?.let { return it }
+            val appContext = context.applicationContext
+            return YoutubeiResolver(
+                context = appContext,
+                diagnostics = { message -> Log.d(TAG, message) },
+            ) {
+                YoutubeiNetworkConfiguration(
+                    proxy = null,
+                    proxyUsername = null,
+                    proxyPassword = null,
+                    dns = Dns.SYSTEM,
+                    networkIdentity = "zuno-music:" + appContext.packageName,
+                )
+            }.also { resolver = it }
+        }
+    }
+
+    @JvmStatic
+    fun resolve(context: Context, videoId: String): CompletableFuture<JSONObject> {
+        val result = CompletableFuture<JSONObject>()
+        scope.launch {
+            try {
+                val connectivity = context.getSystemService(ConnectivityManager::class.java)
+                val request = YoutubeiStreamRequest(
+                    mediaId = videoId,
+                    quality = YoutubeiAudioQuality.HIGH,
+                    networkMetered = connectivity?.isActiveNetworkMetered ?: true,
+                    authFingerprint = "anonymous",
+                    language = "en",
+                    location = "AZ",
+                    timezone = TimeZone.getDefault().id,
+                )
+                val stream = getResolver(context).resolve(
+                    request = request,
+                    priority = YoutubeiResolutionPriority.FOREGROUND,
+                    videoPoTokenProvider = { null },
+                )
+                val headers = JSONObject()
+                stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
+                val userAgent = stream.requestHeaders.entries
+                    .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+                    ?.value
+                    ?: "com.google.android.youtube/21.03.36 (Linux; Android 16)"
+                result.complete(
+                    JSONObject()
+                        .put("url", stream.url)
+                        .put("mimeType", stream.mimeType)
+                        .put("bitrate", stream.bitrate)
+                        .put("userAgent", userAgent)
+                        .put("requestHeaders", headers)
+                        .put("expiresAtMs", stream.expiresAtMs),
+                )
+            } catch (failure: Throwable) {
+                Log.e(TAG, "YouTube audio resolution failed", failure)
+                result.completeExceptionally(failure)
+            }
+        }
+        return result
+    }
+}
+`;
+
+fs.writeFileSync(path.join(nativePackagePath, 'YoutubeAudioResolver.kt'), resolverSource);
 
 const mainActivityPath = path.resolve('android/app/src/main/java', ...appId.split('.'), 'MainActivity.java');
 if (!fs.existsSync(mainActivityPath)) {
