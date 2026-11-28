@@ -396,7 +396,6 @@ const PLAYBACK_CLIENTS: PlaybackClientCandidate[] = [
   { clientType: ClientType.WEB, label: 'WEB' },
   { clientType: ClientType.MWEB, label: 'MWEB' },
   { clientType: ClientType.WEB_CREATOR, label: 'WEB_CREATOR' },
-  { clientType: ClientType.ANDROID_MUSIC, label: 'ANDROID_MUSIC' },
   { clientType: ClientType.ANDROID, label: 'ANDROID' },
 ];
 
