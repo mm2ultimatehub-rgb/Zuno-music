@@ -1,24 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 
 const appGradlePath = path.resolve('android/app/build.gradle');
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
 
 if (!fs.existsSync(appGradlePath) || !fs.existsSync(manifestPath)) {
   throw new Error('Capacitor Android project was not generated before prepare-android.');
-}
-
-// Pin the Android-native YouTube resolver module used by the main ZUNO app.
-const resolverProjectPath = path.resolve('android/zuno-obfuscator');
-const resolverCommit = 'f5fd8ee448b139cfa7bfe64f045ba2ac17369a08';
-if (!fs.existsSync(path.join(resolverProjectPath, 'src/main/assets/youtubei/youtubei.bundle.js'))) {
-  fs.rmSync(resolverProjectPath, { recursive: true, force: true });
-  fs.mkdirSync(resolverProjectPath, { recursive: true });
-  execFileSync('git', ['init', resolverProjectPath], { stdio: 'inherit' });
-  execFileSync('git', ['-C', resolverProjectPath, 'remote', 'add', 'origin', 'https://github.com/mm2ultimatehub-rgb/ZUNO-Obfuscator.git'], { stdio: 'inherit' });
-  execFileSync('git', ['-C', resolverProjectPath, 'fetch', '--depth=1', 'origin', resolverCommit], { stdio: 'inherit' });
-  execFileSync('git', ['-C', resolverProjectPath, 'checkout', '--detach', 'FETCH_HEAD'], { stdio: 'inherit' });
 }
 
 const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
@@ -45,48 +32,13 @@ function locateBlock(source, pattern, startAt = 0) {
   return null;
 }
 
-// AGP 9.5.1 has built-in Kotlin support. Pin its built-in compiler to 2.4.21
-// so it can read the Kotlin 2.4 metadata used by the QuickJS dependency.
-// Do not apply org.jetbrains.kotlin.android in either Android module.
+// Use the Android Gradle toolchain for the Media3 service.
 const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
-// Match the API 37 / Android Gradle Plugin toolchain used by the main ZUNO
-// app and required by the pinned QuickJS Android artifact.
 rootGradle = rootGradle.replace(
-  /com\.android\.tools\.build:gradle:[0-9.]+/,
+  /com\\.android\\.tools\\.build:gradle:[0-9.]+/,
   'com.android.tools.build:gradle:9.5.1',
 );
-if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
-  const buildscriptBlock = locateBlock(rootGradle, /\bbuildscript\s*\{/);
-  if (!buildscriptBlock) {
-    // Some Capacitor templates use the plugins DSL and have no root buildscript block.
-    // Add an isolated buildscript block with the repositories needed by the Kotlin plugin.
-    rootGradle = `buildscript {
-    repositories { google(); mavenCentral() }
-    dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21' }
-}
-` + rootGradle;
-  } else {
-    const buildscriptText = rootGradle.slice(buildscriptBlock.open + 1, buildscriptBlock.close);
-    if (!/\brepositories\s*\{/.test(buildscriptText)) {
-      rootGradle = rootGradle.slice(0, buildscriptBlock.close)
-        + "\n    repositories { google(); mavenCentral() }\n"
-        + rootGradle.slice(buildscriptBlock.close);
-    }
-
-    const refreshedBuildscript = locateBlock(rootGradle, /\bbuildscript\s*\{/);
-    const rootDependencies = locateBlock(rootGradle, /\bdependencies\s*\{/, refreshedBuildscript.open + 1);
-    if (rootDependencies && rootDependencies.start < refreshedBuildscript.close) {
-      rootGradle = rootGradle.slice(0, rootDependencies.close)
-        + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\n"
-        + rootGradle.slice(rootDependencies.close);
-    } else {
-      rootGradle = rootGradle.slice(0, refreshedBuildscript.close)
-        + "\n    dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21' }\n"
-        + rootGradle.slice(refreshedBuildscript.close);
-    }
-  }
-}
 fs.writeFileSync(rootGradlePath, rootGradle);
 
 const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrapper.properties');
@@ -103,43 +55,7 @@ variables = variables.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion 
 variables = variables.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
 fs.writeFileSync(variablesPath, variables);
 
-const resolverBuildFile = path.join(resolverProjectPath, 'build.gradle.kts');
-fs.rmSync(resolverBuildFile, { force: true });
-fs.writeFileSync(path.join(resolverProjectPath, 'build.gradle'), `
-apply plugin: 'com.android.library'
-
-android {
-    namespace 'moe.rukamori.archivetune.morideobfuscator'
-    compileSdk rootProject.ext.compileSdkVersion
-    defaultConfig { minSdkVersion rootProject.ext.minSdkVersion }
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_21
-        targetCompatibility JavaVersion.VERSION_21
-    }
-}
-
-dependencies {
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
-    api 'com.squareup.okhttp3:okhttp:5.5.1'
-    implementation 'io.github.dokar3:quickjs-kt:1.0.18'
-}
-`);
-
-const settingsPath = path.resolve('android/settings.gradle');
-let settings = fs.readFileSync(settingsPath, 'utf8');
-if (!settings.includes("include ':zuno-obfuscator'")) {
-  settings += "\ninclude ':zuno-obfuscator'\nproject(':zuno-obfuscator').projectDir = new File('./zuno-obfuscator')\n";
-  fs.writeFileSync(settingsPath, settings);
-}
-
 let gradle = fs.readFileSync(appGradlePath, 'utf8');
-if (!gradle.includes("implementation project(':zuno-obfuscator')")) {
-  const moduleDependencies = locateBlock(gradle, /dependencies\s*\{/);
-  if (!moduleDependencies) throw new Error('Could not locate app dependencies for native YouTube resolver.');
-  gradle = gradle.slice(0, moduleDependencies.close)
-    + "\n    implementation project(':zuno-obfuscator')\n"
-    + gradle.slice(moduleDependencies.close);
-}
 if (!gradle.includes("sourceCompatibility JavaVersion.VERSION_21")) {
   const androidConfig = locateBlock(gradle, /android\s*\{/);
   if (!androidConfig) throw new Error('Could not locate Android app configuration for Kotlin.');
@@ -192,45 +108,11 @@ if (!gradle.includes('androidx.media3:media3-exoplayer')) {
 }
 
 
-// The resolver exposes okhttp3.Dns in its public API and the app imports it
-// directly. Publish the resolver dependency and ensure the app's compile classpath
-// declares OkHttp explicitly (do not rely on a substring check that can match comments).
-const okhttpDependency = /^\s*(?:api|implementation)\s+['"]com\.squareup\.okhttp3:okhttp:[^'"]+['"]/m;
-const appDependenciesMarker = /^\s*dependencies\s*\{\s*$/m;
-if (!okhttpDependency.test(gradle)) {
-  if (!appDependenciesMarker.test(gradle)) {
-    throw new Error('Could not locate the Android app dependencies block for OkHttp.');
-  }
-  gradle = gradle.replace(
-    appDependenciesMarker,
-    (match) => match + "\n    implementation 'com.squareup.okhttp3:okhttp:5.5.1'",
-  );
-}
-if (!okhttpDependency.test(gradle)) {
-  throw new Error('OkHttp dependency was not added to the Android app compile classpath.');
-}
-
 // AGP 9 rejects the legacy ProGuard default file because it disables R8 optimizations.
 gradle = gradle.replace(
   /getDefaultProguardFile\(\s*['"]proguard-android\.txt['"]\s*\)/g,
   "getDefaultProguardFile('proguard-android-optimize.txt')",
 );
-
-const playbackAuthDependencies = [
-  'androidx.annotation:annotation:1.11.0',
-  'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0',
-  'com.jakewharton.timber:timber:5.0.1',
-];
-for (const dependency of playbackAuthDependencies) {
-  const singleQuoted = "implementation '" + dependency + "'";
-  const doubleQuoted = 'implementation "' + dependency + '"';
-  if (!gradle.includes(singleQuoted) && !gradle.includes(doubleQuoted)) {
-    gradle = gradle.replace(
-      appDependenciesMarker,
-      (match) => match + "\n    implementation '" + dependency + "'",
-    );
-  }
-}
 
 fs.writeFileSync(appGradlePath, gradle);
 
@@ -281,48 +163,6 @@ const packagePath = appId.split('.').join('/');
 const appJavaRoot = path.resolve('android/app/src/main/java');
 const nativePackagePath = path.join(appJavaRoot, packagePath, 'nativeplayback');
 fs.mkdirSync(nativePackagePath, { recursive: true });
-
-// Copy the ArchiveTune BotGuard implementation into the generated Android app.
-// The upstream package names are kept intact so the original call graph remains recognizable.
-const potokenSourceDirectory = path.resolve(
-  'native/android/src/main/kotlin/moe/rukamori/archivetune/utils/potoken',
-);
-const potokenTargetDirectory = path.resolve(
-  'android/app/src/main/java/moe/rukamori/archivetune/utils/potoken',
-);
-if (!fs.existsSync(potokenSourceDirectory)) {
-  throw new Error('ArchiveTune BotGuard source directory is missing.');
-}
-fs.mkdirSync(potokenTargetDirectory, { recursive: true });
-for (const filename of fs.readdirSync(potokenSourceDirectory)) {
-  if (!filename.endsWith('.kt')) continue;
-  fs.copyFileSync(
-    path.join(potokenSourceDirectory, filename),
-    path.join(potokenTargetDirectory, filename),
-  );
-}
-
-const playbackAuthTemplatePath = path.resolve(
-  'native/android/src/main/kotlin/__APP_ID__/nativeplayback/YoutubePlaybackAuth.kt',
-);
-if (!fs.existsSync(playbackAuthTemplatePath)) {
-  throw new Error('ArchiveTune playback authentication bridge is missing.');
-}
-const playbackAuthSource = fs.readFileSync(playbackAuthTemplatePath, 'utf8')
-  .replaceAll('__APP_ID__', appId);
-fs.writeFileSync(
-  path.join(nativePackagePath, 'YoutubePlaybackAuth.kt'),
-  playbackAuthSource,
-);
-
-const botGuardAssetSource = path.resolve('native/android/src/main/assets/po_token.html');
-if (!fs.existsSync(botGuardAssetSource)) {
-  throw new Error('ArchiveTune po_token.html asset is missing.');
-}
-const androidAssetsPath = path.resolve('android/app/src/main/assets');
-fs.mkdirSync(androidAssetsPath, { recursive: true });
-fs.copyFileSync(botGuardAssetSource, path.join(androidAssetsPath, 'po_token.html'));
-
 
 const permissions = [
   'android.permission.FOREGROUND_SERVICE',
@@ -404,166 +244,6 @@ fs.writeFileSync(downloadStringsPath,
 `
 );
 
-
-const resolverSource = `package __APP_ID__.nativeplayback
-
-import android.content.Context
-import android.net.ConnectivityManager
-import android.util.Log
-import java.security.MessageDigest
-import java.util.TimeZone
-import java.util.concurrent.CompletableFuture
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiAudioQuality
-import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiNetworkConfiguration
-import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiResolutionPriority
-import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiResolver
-import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiStreamRequest
-import moe.rukamori.archivetune.utils.potoken.BotGuardTokenGenerator
-import okhttp3.Dns
-import org.json.JSONObject
-
-/**
- * ArchiveTune's native YouTube audio path:
- * - obtains YouTube Music visitorData from sw.js_data
- * - generates a BotGuard session token and a video-bound PoToken
- * - resolves the MWEB audio format and applies its GVS token
- * - returns the real GoogleVideo stream to the existing Media3 service
- */
-object YoutubeAudioResolver {
-    private const val TAG = "ZunoYoutubeResolver"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    @Volatile
-    private var resolver: YoutubeiResolver? = null
-
-    private fun getResolver(context: Context): YoutubeiResolver {
-        resolver?.let { return it }
-        synchronized(this) {
-            resolver?.let { return it }
-            val appContext = context.applicationContext
-            return YoutubeiResolver(
-                context = appContext,
-                diagnostics = { message -> Log.d(TAG, message) },
-            ) {
-                YoutubeiNetworkConfiguration(
-                    proxy = null,
-                    proxyUsername = null,
-                    proxyPassword = null,
-                    dns = Dns.SYSTEM,
-                    networkIdentity = YoutubePlaybackAuth.networkIdentity(appContext),
-                )
-            }.also { resolver = it }
-        }
-    }
-
-    @JvmStatic
-    fun resolve(context: Context, videoId: String): CompletableFuture<JSONObject> =
-        resolveInternal(context, videoId, false)
-
-    @JvmStatic
-    fun resolveForDownload(context: Context, videoId: String): CompletableFuture<JSONObject> =
-        resolveInternal(context, videoId, true)
-
-    private fun resolveInternal(
-        context: Context,
-        videoId: String,
-        forDownload: Boolean,
-    ): CompletableFuture<JSONObject> {
-        val result = CompletableFuture<JSONObject>()
-        scope.launch {
-            try {
-                require(videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) {
-                    "A valid YouTube video ID is required."
-                }
-                val appContext = context.applicationContext
-                val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
-                var lastResolutionFailure: Throwable? = null
-                for (attempt in 0..1) {
-                    try {
-                        // Rebuild the anonymous visitor session and BotGuard minter
-                        // after a rejected player response. YouTube Music commonly
-                        // returns HTTP 400 for stale/mismatched playback tokens;
-                        // the first response must not permanently fail the track.
-                        val (visitorData, tokens) = YoutubePlaybackAuth.mintTokens(appContext, videoId)
-                        val request = YoutubeiStreamRequest(
-                            mediaId = videoId,
-                            quality = YoutubeiAudioQuality.HIGH,
-                            networkMetered = connectivity?.isActiveNetworkMetered ?: true,
-                            authFingerprint = sha1(visitorData),
-                            visitorData = visitorData,
-                            sessionPoToken = tokens.sessionToken,
-                            videoPoToken = tokens.playerToken,
-                            language = "en",
-                            location = "AZ",
-                            timezone = TimeZone.getDefault().id,
-                        )
-                        val stream = getResolver(appContext).resolve(
-                            request = request,
-                            priority = if (forDownload) {
-                                YoutubeiResolutionPriority.BACKGROUND
-                            } else {
-                                YoutubeiResolutionPriority.FOREGROUND
-                            },
-                            videoPoTokenProvider = { replacementMediaId ->
-                                YoutubePlaybackAuth.mintPlayerToken(
-                                    context = appContext,
-                                    videoId = replacementMediaId,
-                                    visitorData = visitorData,
-                                )
-                            },
-                        )
-                        val headers = JSONObject()
-                        stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
-                        val userAgent = stream.requestHeaders.entries
-                            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
-                            ?.value
-                            ?: "com.google.android.youtube/21.03.36 (Linux; Android 16)"
-                        result.complete(
-                            JSONObject()
-                                .put("url", stream.url)
-                                .put("mimeType", stream.mimeType)
-                                .put("bitrate", stream.bitrate)
-                                .put("userAgent", userAgent)
-                                .put("requestHeaders", headers)
-                                .put("expiresAtMs", stream.expiresAtMs)
-                                .put("formatId", stream.formatId)
-                                .put("sampleRate", stream.sampleRate ?: JSONObject.NULL)
-                                .put("contentLength", stream.contentLength),
-                        )
-                        return@launch
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (failure: Exception) {
-                        lastResolutionFailure = failure
-                        if (attempt == 0) {
-                            Log.w(TAG, "ArchiveTune resolver failed once; refreshing visitorData and BotGuard tokens", failure)
-                            BotGuardTokenGenerator.invalidateAll()
-                            YoutubePlaybackAuth.visitorData(appContext, forceRefresh = true)
-                        }
-                    }
-                }
-                throw lastResolutionFailure ?: IllegalStateException("ArchiveTune playback resolver returned no stream")
-            } catch (failure: Throwable) {
-                Log.e(TAG, "ArchiveTune YouTube playback resolution failed", failure)
-                result.completeExceptionally(failure)
-            }
-        }
-        return result
-    }
-
-    private fun sha1(value: String): String =
-        MessageDigest.getInstance("SHA-1")
-            .digest(value.toByteArray(Charsets.UTF_8))
-            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-}
-`.replaceAll('__APP_ID__', appId);
-
-fs.writeFileSync(path.join(nativePackagePath, 'YoutubeAudioResolver.kt'), resolverSource);
 
 const mainActivityPath = path.resolve('android/app/src/main/java', ...appId.split('.'), 'MainActivity.java');
 if (!fs.existsSync(mainActivityPath)) {
