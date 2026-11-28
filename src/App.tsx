@@ -789,36 +789,45 @@ export default function App() {
           }
           setNativePlaybackActive(true);
 
-          // Resolve a short look-ahead queue while the first track is already
-          // playing. Media3 owns these items so next/previous also work from
-          // the Android lock-screen notification with the app in background.
-          void Promise.allSettled(
-            orderedQueue.slice(1, 9).map(async (queuedTrack) => {
-              const queuedStream = await resolveYouTubeMusicAudio(queuedTrack.providerTrackId || '');
-              return {
-                nativeTrack: {
-                  id: queuedTrack.id,
-                  url: queuedStream.url,
-                  title: queuedTrack.title,
-                  artist: queuedTrack.artist,
-                  album: queuedTrack.album,
-                  artworkUrl: queuedTrack.coverUrl,
-                  userAgent: queuedStream.userAgent,
-                  requestHeaders: queuedStream.requestHeaders,
-                },
-                appTrack: {
-                  ...queuedTrack,
-                  audioUrl: queuedStream.url,
-                  downloadable: false,
-                } satisfies Track,
-              };
-            })
-          ).then(async (results) => {
-            if (requestId !== youtubePlaybackRequestRef.current) return;
-            const resolvedQueue = results.flatMap((result) =>
-              result.status === 'fulfilled' ? [result.value] : []
-            );
-            if (!resolvedQueue.length) return;
+          // Resolve a small look-ahead queue one item at a time. Sending eight
+          // simultaneous player requests can trigger YouTube rate limits and
+          // invalidate the same visitor / BotGuard session used by the player.
+          // The app continues the remaining queue by resolving each next track
+          // when Media3 reports that the current item has ended.
+          void (async () => {
+            const resolvedQueue: Array<{
+              nativeTrack: typeof currentNativeTrack;
+              appTrack: Track;
+            }> = [];
+
+            for (const queuedTrack of orderedQueue.slice(1, 4)) {
+              if (requestId !== youtubePlaybackRequestRef.current) return;
+              try {
+                const queuedStream = await resolveYouTubeMusicAudio(queuedTrack.providerTrackId || '');
+                if (requestId !== youtubePlaybackRequestRef.current) return;
+                resolvedQueue.push({
+                  nativeTrack: {
+                    id: queuedTrack.id,
+                    url: queuedStream.url,
+                    title: queuedTrack.title,
+                    artist: queuedTrack.artist,
+                    album: queuedTrack.album,
+                    artworkUrl: queuedTrack.coverUrl,
+                    userAgent: queuedStream.userAgent,
+                    requestHeaders: queuedStream.requestHeaders,
+                  },
+                  appTrack: {
+                    ...queuedTrack,
+                    audioUrl: queuedStream.url,
+                    downloadable: false,
+                  } satisfies Track,
+                });
+              } catch {
+                // One unavailable queue item must not interrupt the current song.
+              }
+            }
+
+            if (requestId !== youtubePlaybackRequestRef.current || !resolvedQueue.length) return;
             await zunoNativePlayback.setQueue({
               tracks: [currentNativeTrack, ...resolvedQueue.map((item) => item.nativeTrack)],
               startIndex: 0,
@@ -826,7 +835,7 @@ export default function App() {
             setYoutubeMusicTracks((previous) =>
               mergeCatalogItems(resolvedQueue.map((item) => item.appTrack), previous)
             );
-          }).catch(() => undefined);
+          })().catch(() => undefined);
         } else {
           setNativePlaybackActive(false);
           const started = zunoAudioEngine.startTrack(playableTrack, 0, (playbackError) => {
