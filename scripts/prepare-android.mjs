@@ -74,7 +74,7 @@ if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
         + rootGradle.slice(buildscriptBlock.close);
     }
 
-  const buildscriptBlock = locateBlock(rootGradle, /\bbuildscript\s*\{/);
+    const refreshedBuildscript = locateBlock(rootGradle, /\bbuildscript\s*\{/);
     const rootDependencies = locateBlock(rootGradle, /\bdependencies\s*\{/, refreshedBuildscript.open + 1);
     if (rootDependencies && rootDependencies.start < refreshedBuildscript.close) {
       rootGradle = rootGradle.slice(0, rootDependencies.close)
