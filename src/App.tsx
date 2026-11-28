@@ -736,18 +736,24 @@ export default function App() {
   }, [showToast]);
 
   const handoffToMainZunoPlayer = useCallback(
-    async (track: Track, reason: string) => {
-      const videoId = track.providerTrackId || '';
-      if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+    async (track: Track, reason: string, queueTracks: Track[] = [track]) => {
+      const videoIds = [...new Set(
+        [track, ...queueTracks]
+          .map((item) => item.providerTrackId || '')
+          .filter((id) => /^[A-Za-z0-9_-]{11}$/.test(id))
+      )].slice(0, 50);
+      if (!videoIds.length) {
         showToast(`Arka plan oynatımı başlatılamadı: ${reason}`);
         return false;
       }
 
       try {
-        const handoffUrl = `zuno://play?ids=${encodeURIComponent(videoId)}`;
+        const handoffUrl = `zuno://play?ids=${encodeURIComponent(videoIds.join(','))}`;
         const { completed } = await AppLauncher.openUrl({ url: handoffUrl });
         if (!completed) throw new Error('ZUNO bağlantısı açılamadı.');
-        showToast('Parça ana ZUNO uygulamasının arka plan oynatıcısına aktarıldı.');
+        showToast(videoIds.length > 1
+          ? `${videoIds.length} parça ana ZUNO uygulamasının arka plan oynatıcısına aktarıldı.`
+          : 'Parça ana ZUNO uygulamasının arka plan oynatıcısına aktarıldı.');
         return true;
       } catch (launchError) {
         const launchReason = launchError instanceof Error
@@ -879,7 +885,7 @@ export default function App() {
         const reason = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
         if (isAndroidNativePlayback()) {
           setSelectedYoutubeVideo(null);
-          void handoffToMainZunoPlayer(track, reason);
+          void handoffToMainZunoPlayer(track, reason, orderedQueue);
         } else {
           setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
           showToast(`Uygulama içi ses akışı açılamadı. Resmî YouTube oynatıcısı açılıyor. ${reason}`);
