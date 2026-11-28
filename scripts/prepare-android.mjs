@@ -861,6 +861,7 @@ import android.util.Log
 import java.security.MessageDigest
 import java.util.TimeZone
 import java.util.concurrent.CompletableFuture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -968,7 +969,9 @@ object YoutubeAudioResolver {
                                 .put("contentLength", stream.contentLength),
                         )
                         return@launch
-                    } catch (failure: Throwable) {
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (failure: Exception) {
                         lastResolutionFailure = failure
                         if (attempt == 0) {
                             Log.w(TAG, "ArchiveTune resolver failed once; refreshing visitorData and BotGuard tokens", failure)
