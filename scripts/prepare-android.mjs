@@ -74,7 +74,7 @@ fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
 const variablesPath = path.resolve('android/variables.gradle');
 let variables = fs.readFileSync(variablesPath, 'utf8');
 variables = variables.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 37');
-variables = variables.replace(/minSdkVersion\\s*=\\s*\\d+/, 'minSdkVersion = 26');
+variables = variables.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
 fs.writeFileSync(variablesPath, variables);
 
 const resolverBuildFile = path.join(resolverProjectPath, 'build.gradle.kts');
@@ -100,11 +100,6 @@ dependencies {
     implementation 'io.github.dokar3:quickjs-kt:1.0.18'
 }
 `);
-
-const variablesPath = path.resolve('android/variables.gradle');
-let variables = fs.readFileSync(variablesPath, 'utf8');
-variables = variables.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
-fs.writeFileSync(variablesPath, variables);
 
 const settingsPath = path.resolve('android/settings.gradle');
 let settings = fs.readFileSync(settingsPath, 'utf8');
