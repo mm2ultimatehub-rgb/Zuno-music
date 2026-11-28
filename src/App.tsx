@@ -2029,12 +2029,14 @@ export default function App() {
                   const item = downloads.find((download) => download.id === dlId);
                   const track = item && allTracks.find((candidate) => candidate.id === item.trackId);
                   if (track?.provider === 'youtube-music' && isAndroidNativePlayback()) {
-                    const action = item?.status === 'paused'
-                      ? zunoNativePlayback.resumeDownload({ id: track.id })
-                      : zunoNativePlayback.pauseDownload({ id: track.id });
-                    void action.catch((error: unknown) => {
-                      showToast(error instanceof Error ? error.message : 'İndirme durumu değiştirilemedi.');
-                    });
+                    if (item?.status === 'paused' || item?.status === 'error') {
+                      // Re-resolve the short-lived stream before retrying a paused/failed item.
+                      void handleDownloadTrack(track);
+                    } else {
+                      void zunoNativePlayback.pauseDownload({ id: track.id }).catch((error: unknown) => {
+                        showToast(error instanceof Error ? error.message : 'İndirme durumu değiştirilemedi.');
+                      });
+                    }
                     return;
                   }
                   const controller = downloadControllersRef.current.get(dlId);
