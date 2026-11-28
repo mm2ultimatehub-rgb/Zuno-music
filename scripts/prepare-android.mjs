@@ -215,6 +215,21 @@ gradle = gradle.replace(
   "getDefaultProguardFile('proguard-android-optimize.txt')",
 );
 
+const playbackAuthDependencies = [
+  "androidx.annotation:annotation:1.11.0",
+  "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0",
+  "com.jakewharton.timber:timber:5.0.1",
+];
+for (const dependency of playbackAuthDependencies) {
+  const coordinate = dependency.split(":").slice(0, 2).join(":").replace(/[.*+?^${}()|[\]\\]/g, "\\fs.writeFileSync(appGradlePath, gradle);");
+  if (!new RegExp("implementation\\s+['\\"]" + coordinate + ":").test(gradle)) {
+    gradle = gradle.replace(
+      appDependenciesMarker,
+      (match) => match + "\\n    implementation '" + dependency + "'",
+    );
+  }
+}
+
 fs.writeFileSync(appGradlePath, gradle);
 
 let manifest = fs.readFileSync(manifestPath, 'utf8');
@@ -264,6 +279,48 @@ const packagePath = appId.split('.').join('/');
 const appJavaRoot = path.resolve('android/app/src/main/java');
 const nativePackagePath = path.join(appJavaRoot, packagePath, 'nativeplayback');
 fs.mkdirSync(nativePackagePath, { recursive: true });
+
+// Copy the ArchiveTune BotGuard implementation into the generated Android app.
+// The upstream package names are kept intact so the original call graph remains recognizable.
+const potokenSourceDirectory = path.resolve(
+  'native/android/src/main/kotlin/moe/rukamori/archivetune/utils/potoken',
+);
+const potokenTargetDirectory = path.resolve(
+  'android/app/src/main/java/moe/rukamori/archivetune/utils/potoken',
+);
+if (!fs.existsSync(potokenSourceDirectory)) {
+  throw new Error('ArchiveTune BotGuard source directory is missing.');
+}
+fs.mkdirSync(potokenTargetDirectory, { recursive: true });
+for (const filename of fs.readdirSync(potokenSourceDirectory)) {
+  if (!filename.endsWith('.kt')) continue;
+  fs.copyFileSync(
+    path.join(potokenSourceDirectory, filename),
+    path.join(potokenTargetDirectory, filename),
+  );
+}
+
+const playbackAuthTemplatePath = path.resolve(
+  'native/android/src/main/kotlin/__APP_ID__/nativeplayback/YoutubePlaybackAuth.kt',
+);
+if (!fs.existsSync(playbackAuthTemplatePath)) {
+  throw new Error('ArchiveTune playback authentication bridge is missing.');
+}
+const playbackAuthSource = fs.readFileSync(playbackAuthTemplatePath, 'utf8')
+  .replaceAll('__APP_ID__', appId);
+fs.writeFileSync(
+  path.join(nativePackagePath, 'YoutubePlaybackAuth.kt'),
+  playbackAuthSource,
+);
+
+const botGuardAssetSource = path.resolve('native/android/src/main/assets/po_token.html');
+if (!fs.existsSync(botGuardAssetSource)) {
+  throw new Error('ArchiveTune po_token.html asset is missing.');
+}
+const androidAssetsPath = path.resolve('android/app/src/main/assets');
+fs.mkdirSync(androidAssetsPath, { recursive: true });
+fs.copyFileSync(botGuardAssetSource, path.join(androidAssetsPath, 'po_token.html'));
+
 
 const permissions = [
   'android.permission.FOREGROUND_SERVICE',
@@ -795,11 +852,12 @@ public final class ZunoPlaybackPlugin extends Plugin {
 fs.writeFileSync(path.join(nativePackagePath, 'ZunoPlaybackService.java'), serviceSource);
 fs.writeFileSync(path.join(nativePackagePath, 'ZunoPlaybackPlugin.java'), pluginSource);
 
-const resolverSource = `package ${appId}.nativeplayback
+const resolverSource = `package __APP_ID__.nativeplayback
 
 import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
+import java.security.MessageDigest
 import java.util.TimeZone
 import java.util.concurrent.CompletableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -813,7 +871,15 @@ import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiResolver
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiStreamRequest
 import okhttp3.Dns
 import org.json.JSONObject
+import moe.rukamori.archivetune.utils.potoken.PoTokenResult
 
+/**
+ * ArchiveTune's native YouTube audio path:
+ * - obtains YouTube Music visitorData from sw.js_data
+ * - generates a BotGuard session token and a video-bound PoToken
+ * - resolves the MWEB audio format and applies its GVS token
+ * - returns the real GoogleVideo stream to the existing Media3 service
+ */
 object YoutubeAudioResolver {
     private const val TAG = "ZunoYoutubeResolver"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -835,7 +901,7 @@ object YoutubeAudioResolver {
                     proxyUsername = null,
                     proxyPassword = null,
                     dns = Dns.SYSTEM,
-                    networkIdentity = "zuno-music:" + appContext.packageName,
+                    networkIdentity = YoutubePlaybackAuth.networkIdentity(appContext),
                 )
             }.also { resolver = it }
         }
@@ -846,20 +912,36 @@ object YoutubeAudioResolver {
         val result = CompletableFuture<JSONObject>()
         scope.launch {
             try {
-                val connectivity = context.getSystemService(ConnectivityManager::class.java)
+                require(videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) {
+                    "A valid YouTube video ID is required."
+                }
+                val appContext = context.applicationContext
+                val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
+                val (visitorData, tokens) = YoutubePlaybackAuth.mintTokens(appContext, videoId)
                 val request = YoutubeiStreamRequest(
                     mediaId = videoId,
                     quality = YoutubeiAudioQuality.HIGH,
                     networkMetered = connectivity?.isActiveNetworkMetered ?: true,
-                    authFingerprint = "anonymous",
+                    authFingerprint = sha1(visitorData),
+                    visitorData = visitorData,
+                    sessionPoToken = tokens.sessionToken,
+                    videoPoToken = tokens.playerToken,
                     language = "en",
                     location = "AZ",
                     timezone = TimeZone.getDefault().id,
                 )
-                val stream = getResolver(context).resolve(
+                val stream = getResolver(appContext).resolve(
                     request = request,
                     priority = YoutubeiResolutionPriority.FOREGROUND,
-                    videoPoTokenProvider = { null },
+                    videoPoTokenProvider = { replacementMediaId ->
+                        // ArchiveTune supplies a separate content-bound token if
+                        // the resolver has to try a different canonical music video.
+                        YoutubePlaybackAuth.mintPlayerToken(
+                            context = appContext,
+                            videoId = replacementMediaId,
+                            visitorData = visitorData,
+                        )
+                    },
                 )
                 val headers = JSONObject()
                 stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
@@ -874,17 +956,25 @@ object YoutubeAudioResolver {
                         .put("bitrate", stream.bitrate)
                         .put("userAgent", userAgent)
                         .put("requestHeaders", headers)
-                        .put("expiresAtMs", stream.expiresAtMs),
+                        .put("expiresAtMs", stream.expiresAtMs)
+                        .put("formatId", stream.formatId)
+                        .put("sampleRate", stream.sampleRate ?: JSONObject.NULL)
+                        .put("contentLength", stream.contentLength),
                 )
             } catch (failure: Throwable) {
-                Log.e(TAG, "YouTube audio resolution failed", failure)
+                Log.e(TAG, "ArchiveTune YouTube playback resolution failed", failure)
                 result.completeExceptionally(failure)
             }
         }
         return result
     }
+
+    private fun sha1(value: String): String =
+        MessageDigest.getInstance("SHA-1")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 }
-`;
+`.replaceAll('__APP_ID__', appId);
 
 fs.writeFileSync(path.join(nativePackagePath, 'YoutubeAudioResolver.kt'), resolverSource);
 
