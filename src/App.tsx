@@ -591,7 +591,7 @@ export default function App() {
       }).finally(() => {
         if (!controller.signal.aborted) setAudiusLoading(false);
       });
-    }, query ? 350 : 0);
+    }, query ? 350 : 900);
 
     return () => {
       window.clearTimeout(timer);
@@ -606,7 +606,8 @@ export default function App() {
     const controller = new AbortController();
     setYoutubeMusicLoading(true);
     setYoutubeMusicError(null);
-    void loadYouTubeMusicHome({ signal: controller.signal })
+    const homeLoadTimer = window.setTimeout(() => {
+      void loadYouTubeMusicHome({ signal: controller.signal })
       .then((results) => {
         if (controller.signal.aborted) return;
         setYoutubeMusicTracks((previous) => mergeCatalogItems(results.tracks, previous));
@@ -624,7 +625,12 @@ export default function App() {
       .finally(() => {
         if (!controller.signal.aborted) setYoutubeMusicLoading(false);
       });
-    return () => controller.abort();
+    }, 1200);
+
+    return () => {
+      window.clearTimeout(homeLoadTimer);
+      controller.abort();
+    };
   }, [activeTab, youtubeMusicTracks.length]);
 
   // Search the same YouTube Music catalogue used by Zuno, only after the user submits a query.
@@ -666,7 +672,8 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const objectUrls: string[] = [];
-    void listAudioFiles().then(async (records) => {
+    const restoreTimer = window.setTimeout(() => {
+      void listAudioFiles().then(async (records) => {
       const restoredLocals: Track[] = [];
       const restoredCatalog: Track[] = [];
       for (const record of records) {
@@ -728,7 +735,10 @@ export default function App() {
       showToast(`Kayıtlı müzikler açılamadı: ${message}`);
     });
 
+    }, 1600);
+
     return () => {
+      window.clearTimeout(restoreTimer);
       cancelled = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
