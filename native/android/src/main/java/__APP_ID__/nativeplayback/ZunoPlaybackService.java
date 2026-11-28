@@ -36,6 +36,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
         "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip";
 
     private static volatile ZunoPlaybackService instance;
+    private static volatile String lastPlaybackError = "";
     private ExoPlayer player;
     private MediaSession mediaSession;
     private String playerUserAgent;
@@ -45,6 +46,14 @@ public final class ZunoPlaybackService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
         instance = this;
+    }
+
+    public static void clearLastPlaybackError() {
+        lastPlaybackError = "";
+    }
+
+    public static String getLastPlaybackError() {
+        return lastPlaybackError;
     }
 
     private void ensurePlayer(String userAgent, String requestHeadersJson) {
@@ -163,53 +172,81 @@ public final class ZunoPlaybackService extends MediaSessionService {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        if (intent != null) {
-            String action = intent.getAction();
-            if (ACTION_PLAY.equals(action)) {
-                String url = intent.getStringExtra("url");
-                if (url != null && url.startsWith("https://")) {
-                    ensurePlayer(intent.getStringExtra("userAgent"), intent.getStringExtra("requestHeaders"));
-                    MediaMetadata metadata = new MediaMetadata.Builder()
-                        .setTitle(intent.getStringExtra("title"))
-                        .setArtist(intent.getStringExtra("artist"))
-                        .setAlbumTitle(intent.getStringExtra("album"))
-                        .setArtworkUri(parseUri(intent.getStringExtra("artworkUrl")))
-                        .build();
-                    String mediaId = intent.getStringExtra("id");
-                    if (mediaId == null || mediaId.isEmpty()) mediaId = url;
-                    MediaItem item = new MediaItem.Builder()
-                        .setMediaId(mediaId)
-                        .setUri(Uri.parse(url))
-                        .setCustomCacheKey(mediaId)
-                        .setMediaMetadata(metadata)
-                        .build();
-                    player.setMediaItem(item);
-                    player.prepare();
-                    player.play();
-                }
-            } else if (ACTION_SET_QUEUE.equals(action)) {
-                setQueueFromIntent(intent);
-            } else if (ACTION_SET_REPEAT.equals(action)) {
-                if (player != null) {
-                    String mode = intent.getStringExtra("repeatMode");
-                    player.setRepeatMode("one".equals(mode)
-                        ? Player.REPEAT_MODE_ONE
-                        : ("off".equals(mode) ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ALL));
-                }
-            } else if (ACTION_SET_SHUFFLE.equals(action)) {
-                if (player != null) player.setShuffleModeEnabled(intent.getBooleanExtra("enabled", false));
-            } else if (ACTION_PAUSE.equals(action)) {
-                if (player != null) player.pause();
-            } else if (ACTION_RESUME.equals(action)) {
-                if (player != null) player.play();
-            } else if (ACTION_STOP.equals(action)) {
-                if (player != null) {
-                    player.stop();
-                    player.clearMediaItems();
+        try {
+            if (intent != null) {
+                String action = intent.getAction();
+                if (ACTION_PLAY.equals(action)) {
+                    String url = intent.getStringExtra("url");
+                    if (url != null && url.startsWith("https://")) {
+                        ensurePlayer(intent.getStringExtra("userAgent"), intent.getStringExtra("requestHeaders"));
+                        MediaMetadata metadata = new MediaMetadata.Builder()
+                            .setTitle(intent.getStringExtra("title"))
+                            .setArtist(intent.getStringExtra("artist"))
+                            .setAlbumTitle(intent.getStringExtra("album"))
+                            .setArtworkUri(parseUri(intent.getStringExtra("artworkUrl")))
+                            .build();
+                        String mediaId = intent.getStringExtra("id");
+                        if (mediaId == null || mediaId.isEmpty()) mediaId = url;
+                        MediaItem item = new MediaItem.Builder()
+                            .setMediaId(mediaId)
+                            .setUri(Uri.parse(url))
+                            .setCustomCacheKey(mediaId)
+                            .setMediaMetadata(metadata)
+                            .build();
+                        player.setMediaItem(item);
+                        player.prepare();
+                        player.play();
+                    } else {
+                        throw new IllegalArgumentException("The resolved audio URL is invalid.");
+                    }
+                } else if (ACTION_SET_QUEUE.equals(action)) {
+                    setQueueFromIntent(intent);
+                } else if (ACTION_SET_REPEAT.equals(action)) {
+                    if (player != null) {
+                        String mode = intent.getStringExtra("repeatMode");
+                        player.setRepeatMode("one".equals(mode)
+                            ? Player.REPEAT_MODE_ONE
+                            : ("off".equals(mode) ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ALL));
+                    }
+                } else if (ACTION_SET_SHUFFLE.equals(action)) {
+                    if (player != null) player.setShuffleModeEnabled(intent.getBooleanExtra("enabled", false));
+                } else if (ACTION_PAUSE.equals(action)) {
+                    if (player != null) player.pause();
+                } else if (ACTION_RESUME.equals(action)) {
+                    if (player != null) player.play();
+                } else if (ACTION_STOP.equals(action)) {
+                    if (player != null) {
+                        player.stop();
+                        player.clearMediaItems();
+                    }
                 }
             }
+            return super.onStartCommand(intent, flags, startId);
+        } catch (RuntimeException error) {
+            String message = error.getMessage();
+            lastPlaybackError = error.getClass().getSimpleName()
+                + (message == null || message.trim().isEmpty() ? "" : ": " + message);
+            try {
+                if (player != null) {
+                    player.pause();
+                    player.clearMediaItems();
+                    player.release();
+                }
+            } catch (RuntimeException ignored) {
+                // Preserve the original startup failure for the UI.
+            }
+            player = null;
+            try {
+                if (mediaSession != null) mediaSession.release();
+            } catch (RuntimeException ignored) {
+                // The session may already have been released by Media3.
+            }
+            mediaSession = null;
+            playerUserAgent = null;
+            playerHeadersKey = null;
+            stopSelf(startId);
+            return START_NOT_STICKY;
         }
-        return super.onStartCommand(intent, flags, startId);
     }
 
     @Override
