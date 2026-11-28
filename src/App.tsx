@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { ArtworkImage } from './components/ArtworkImage';
 import {
   CheckCircle2,
@@ -986,6 +987,30 @@ export default function App() {
     }
   }, [activeTrack, currentTimeSec, isPlaying, nativePlaybackActive, showToast]);
 
+  // Open the official music site in the system browser. Its browser renderer
+  // runs separately from ZUNO's app WebView, reducing the app's own load.
+  const handleOpenYouTubeMusicSite = useCallback(async () => {
+    youtubePlaybackRequestRef.current += 1;
+    if (nativePlaybackActive) {
+      await zunoNativePlayback.stop().catch(() => undefined);
+      setNativePlaybackActive(false);
+    } else {
+      zunoAudioEngine.pause();
+    }
+    setIsPlaying(false);
+    setSelectedYoutubeVideo(null);
+    setYoutubeMusicQueue([]);
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await Browser.open({ url: 'https://music.youtube.com/' });
+      } else {
+        window.open('https://music.youtube.com/', '_blank', 'noopener,noreferrer');
+      }
+    } catch {
+      showToast('YouTube Music açılamadı. Tarayıcını kontrol et.');
+    }
+  }, [nativePlaybackActive, showToast]);
+
   const handleSkip = useCallback(
     (direction: 'next' | 'prev') => {
       if (direction === 'prev' && currentTimeSec > 4) {
@@ -1717,6 +1742,7 @@ export default function App() {
               />
             ) : activeTab === 'discover' ? (
               <DiscoverView
+                onOpenYouTubeMusicSite={handleOpenYouTubeMusicSite}
                 tracks={allTracks}
                 albums={libraryAlbums}
                 artists={libraryArtists}
