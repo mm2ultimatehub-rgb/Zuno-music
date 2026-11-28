@@ -369,16 +369,6 @@ public final class ZunoPlaybackPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void setBassBoost(PluginCall call) {
-        ZunoPlaybackService service = ZunoPlaybackService.getInstance();
-        double requestedLevel = call.getData().optDouble("level", 0.0);
-        if (service != null) {
-            service.setBassBoost((float) Math.max(0.0, Math.min(1.0, requestedLevel)));
-        }
-        call.resolve();
-    }
-
-    @PluginMethod
     public void getState(PluginCall call) {
         ZunoPlaybackService service = ZunoPlaybackService.getInstance();
         ExoPlayer player = service == null ? null : service.getPlayer();
