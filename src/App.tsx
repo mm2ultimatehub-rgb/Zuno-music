@@ -735,37 +735,6 @@ export default function App() {
     };
   }, [showToast]);
 
-  const handoffToMainZunoPlayer = useCallback(
-    async (track: Track, reason: string, queueTracks: Track[] = [track]) => {
-      const videoIds = [...new Set(
-        [track, ...queueTracks]
-          .map((item) => item.providerTrackId || '')
-          .filter((id) => /^[A-Za-z0-9_-]{11}$/.test(id))
-      )].slice(0, 50);
-      if (!videoIds.length) {
-        showToast(`Arka plan oynatımı başlatılamadı: ${reason}`);
-        return false;
-      }
-
-      try {
-        const handoffUrl = `zuno://play?ids=${encodeURIComponent(videoIds.join(','))}`;
-        const { completed } = await AppLauncher.openUrl({ url: handoffUrl });
-        if (!completed) throw new Error('ZUNO bağlantısı açılamadı.');
-        showToast(videoIds.length > 1
-          ? `${videoIds.length} parça ana ZUNO uygulamasının arka plan oynatıcısına aktarıldı.`
-          : 'Parça ana ZUNO uygulamasının arka plan oynatıcısına aktarıldı.');
-        return true;
-      } catch (launchError) {
-        const launchReason = launchError instanceof Error
-          ? launchError.message
-          : 'Ana ZUNO bağlantısı açılamadı.';
-        showToast(`Parça ana ZUNO'ya aktarılamadı. Ana uygulamada v16.0.20+ ve zuno://play bağlantısı gerekir. Aktarım: ${launchReason} | Ses akışı: ${reason}`);
-        return false;
-      }
-    },
-    [showToast]
-  );
-
   const startYouTubeMusicTrack = useCallback(
     async (track: Track, contextIds?: string[]) => {
       const requestId = ++youtubePlaybackRequestRef.current;
@@ -885,14 +854,15 @@ export default function App() {
         const reason = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
         if (isAndroidNativePlayback()) {
           setSelectedYoutubeVideo(null);
-          void handoffToMainZunoPlayer(track, reason, orderedQueue);
+          setSelectedYoutubeVideo(null);
+          showToast(`ZUNO Music içinde ses akışı başlatılamadı. Ana ZUNO otomatik açılmadı. ${reason}`);
         } else {
           setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
           showToast(`Uygulama içi ses akışı açılamadı. Resmî YouTube oynatıcısı açılıyor. ${reason}`);
         }
       }
     },
-    [allTracks, handoffToMainZunoPlayer, nativePlaybackActive, showToast, youtubeMusicTracks]
+    [allTracks, nativePlaybackActive, showToast, youtubeMusicTracks]
   );
 
   const seekPlayback = useCallback((seconds: number) => {
