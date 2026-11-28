@@ -19,6 +19,8 @@ export interface NativePlaybackState {
   isLoading?: boolean;
   isEnded?: boolean;
   isForegroundService?: boolean;
+  isServiceCreated?: boolean;
+  hasPlayer?: boolean;
   currentMediaId?: string;
   errorMessage?: string;
 }
