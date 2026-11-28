@@ -2,7 +2,6 @@ package __APP_ID__.nativeplayback;
 
 import android.content.Intent;
 import android.net.Uri;
-import android.media.audiofx.BassBoost;
 import androidx.annotation.Nullable;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
@@ -37,10 +36,9 @@ public final class ZunoPlaybackService extends MediaSessionService {
         "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip";
 
     private static volatile ZunoPlaybackService instance;
+    private static volatile String lastPlaybackError = "";
     private ExoPlayer player;
     private MediaSession mediaSession;
-    private BassBoost bassBoost;
-    private float bassBoostLevel;
     private String playerUserAgent;
     private String playerHeadersKey;
 
@@ -48,6 +46,14 @@ public final class ZunoPlaybackService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
         instance = this;
+    }
+
+    public static void clearLastPlaybackError() {
+        lastPlaybackError = "";
+    }
+
+    public static String getLastPlaybackError() {
+        return lastPlaybackError;
     }
 
     private void ensurePlayer(String userAgent, String requestHeadersJson) {
@@ -59,7 +65,6 @@ public final class ZunoPlaybackService extends MediaSessionService {
         if (player != null && selectedUserAgent.equals(playerUserAgent)
             && selectedHeadersKey.equals(playerHeadersKey)) return;
 
-        releaseBassBoost();
         if (mediaSession != null) {
             mediaSession.release();
             mediaSession = null;
@@ -82,54 +87,12 @@ public final class ZunoPlaybackService extends MediaSessionService {
             true
         );
         player.setWakeMode(C.WAKE_MODE_LOCAL);
-        applyBassBoost();
         mediaSession = new MediaSession.Builder(this, player).build();
 
-        // Refresh the media notification on the actual playing transition.
-        // MediaSessionService promotes itself to a media foreground service
-        // from this notification, which is what keeps audio alive after the
-        // Activity / WebView is destroyed.
-        player.addListener(new Player.Listener() {
-            @Override
-            public void onIsPlayingChanged(boolean isPlaying) {
-                triggerNotificationUpdate();
-            }
-        });
+        // MediaSessionService observes the player state and manages its own
+        // media notification and foreground-service promotion.
         playerUserAgent = selectedUserAgent;
         playerHeadersKey = selectedHeadersKey;
-    }
-
-    public void setBassBoost(float level) {
-        bassBoostLevel = Math.max(0.0f, Math.min(1.0f, level));
-        applyBassBoost();
-    }
-
-    private void applyBassBoost() {
-        if (player == null) return;
-        try {
-            if (bassBoost == null) {
-                bassBoost = new BassBoost(0, player.getAudioSessionId());
-            }
-            bassBoost.setStrength((short) Math.round(bassBoostLevel * 1000.0f));
-            bassBoost.setEnabled(bassBoostLevel > 0.001f);
-        } catch (Exception ignored) {
-            releaseBassBoost();
-        }
-    }
-
-    private void releaseBassBoost() {
-        if (bassBoost == null) return;
-        try {
-            bassBoost.setEnabled(false);
-        } catch (Exception ignored) {
-            // Audio effects are optional and may be unavailable on some devices.
-        }
-        try {
-            bassBoost.release();
-        } catch (Exception ignored) {
-            // Ignore vendor audio-effect release failures.
-        }
-        bassBoost = null;
     }
 
     private static Map<String, String> parseRequestHeaders(String rawHeaders) {
@@ -209,53 +172,81 @@ public final class ZunoPlaybackService extends MediaSessionService {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        if (intent != null) {
-            String action = intent.getAction();
-            if (ACTION_PLAY.equals(action)) {
-                String url = intent.getStringExtra("url");
-                if (url != null && url.startsWith("https://")) {
-                    ensurePlayer(intent.getStringExtra("userAgent"), intent.getStringExtra("requestHeaders"));
-                    MediaMetadata metadata = new MediaMetadata.Builder()
-                        .setTitle(intent.getStringExtra("title"))
-                        .setArtist(intent.getStringExtra("artist"))
-                        .setAlbumTitle(intent.getStringExtra("album"))
-                        .setArtworkUri(parseUri(intent.getStringExtra("artworkUrl")))
-                        .build();
-                    String mediaId = intent.getStringExtra("id");
-                    if (mediaId == null || mediaId.isEmpty()) mediaId = url;
-                    MediaItem item = new MediaItem.Builder()
-                        .setMediaId(mediaId)
-                        .setUri(Uri.parse(url))
-                        .setCustomCacheKey(mediaId)
-                        .setMediaMetadata(metadata)
-                        .build();
-                    player.setMediaItem(item);
-                    player.prepare();
-                    player.play();
-                }
-            } else if (ACTION_SET_QUEUE.equals(action)) {
-                setQueueFromIntent(intent);
-            } else if (ACTION_SET_REPEAT.equals(action)) {
-                if (player != null) {
-                    String mode = intent.getStringExtra("repeatMode");
-                    player.setRepeatMode("one".equals(mode)
-                        ? Player.REPEAT_MODE_ONE
-                        : ("off".equals(mode) ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ALL));
-                }
-            } else if (ACTION_SET_SHUFFLE.equals(action)) {
-                if (player != null) player.setShuffleModeEnabled(intent.getBooleanExtra("enabled", false));
-            } else if (ACTION_PAUSE.equals(action)) {
-                if (player != null) player.pause();
-            } else if (ACTION_RESUME.equals(action)) {
-                if (player != null) player.play();
-            } else if (ACTION_STOP.equals(action)) {
-                if (player != null) {
-                    player.stop();
-                    player.clearMediaItems();
+        try {
+            if (intent != null) {
+                String action = intent.getAction();
+                if (ACTION_PLAY.equals(action)) {
+                    String url = intent.getStringExtra("url");
+                    if (url != null && url.startsWith("https://")) {
+                        ensurePlayer(intent.getStringExtra("userAgent"), intent.getStringExtra("requestHeaders"));
+                        MediaMetadata metadata = new MediaMetadata.Builder()
+                            .setTitle(intent.getStringExtra("title"))
+                            .setArtist(intent.getStringExtra("artist"))
+                            .setAlbumTitle(intent.getStringExtra("album"))
+                            .setArtworkUri(parseUri(intent.getStringExtra("artworkUrl")))
+                            .build();
+                        String mediaId = intent.getStringExtra("id");
+                        if (mediaId == null || mediaId.isEmpty()) mediaId = url;
+                        MediaItem item = new MediaItem.Builder()
+                            .setMediaId(mediaId)
+                            .setUri(Uri.parse(url))
+                            .setCustomCacheKey(mediaId)
+                            .setMediaMetadata(metadata)
+                            .build();
+                        player.setMediaItem(item);
+                        player.prepare();
+                        player.play();
+                    } else {
+                        throw new IllegalArgumentException("The resolved audio URL is invalid.");
+                    }
+                } else if (ACTION_SET_QUEUE.equals(action)) {
+                    setQueueFromIntent(intent);
+                } else if (ACTION_SET_REPEAT.equals(action)) {
+                    if (player != null) {
+                        String mode = intent.getStringExtra("repeatMode");
+                        player.setRepeatMode("one".equals(mode)
+                            ? Player.REPEAT_MODE_ONE
+                            : ("off".equals(mode) ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ALL));
+                    }
+                } else if (ACTION_SET_SHUFFLE.equals(action)) {
+                    if (player != null) player.setShuffleModeEnabled(intent.getBooleanExtra("enabled", false));
+                } else if (ACTION_PAUSE.equals(action)) {
+                    if (player != null) player.pause();
+                } else if (ACTION_RESUME.equals(action)) {
+                    if (player != null) player.play();
+                } else if (ACTION_STOP.equals(action)) {
+                    if (player != null) {
+                        player.stop();
+                        player.clearMediaItems();
+                    }
                 }
             }
+            return super.onStartCommand(intent, flags, startId);
+        } catch (RuntimeException error) {
+            String message = error.getMessage();
+            lastPlaybackError = error.getClass().getSimpleName()
+                + (message == null || message.trim().isEmpty() ? "" : ": " + message);
+            try {
+                if (player != null) {
+                    player.pause();
+                    player.clearMediaItems();
+                    player.release();
+                }
+            } catch (RuntimeException ignored) {
+                // Preserve the original startup failure for the UI.
+            }
+            player = null;
+            try {
+                if (mediaSession != null) mediaSession.release();
+            } catch (RuntimeException ignored) {
+                // The session may already have been released by Media3.
+            }
+            mediaSession = null;
+            playerUserAgent = null;
+            playerHeadersKey = null;
+            stopSelf(startId);
+            return START_NOT_STICKY;
         }
-        return super.onStartCommand(intent, flags, startId);
     }
 
     @Override
@@ -307,7 +298,6 @@ public final class ZunoPlaybackService extends MediaSessionService {
             mediaSession.release();
             mediaSession = null;
         }
-        releaseBassBoost();
         if (player != null) {
             player.release();
             player = null;

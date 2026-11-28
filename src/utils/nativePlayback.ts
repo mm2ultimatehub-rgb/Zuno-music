@@ -79,7 +79,6 @@ interface ZunoPlaybackPlugin {
   seek(options: { positionMs: number }): Promise<void>;
   setPlaybackRate(options: { rate: number }): Promise<void>;
   setVolume(options: { volume: number }): Promise<void>;
-  setBassBoost(options: { level: number }): Promise<void>;
   getState(): Promise<NativePlaybackState>;
   downloadTrack(options: { track: Track; stream: NativeResolvedAudioStream }): Promise<void>;
   getDownloads(): Promise<{ downloads: NativeDownloadSnapshot[] }>;

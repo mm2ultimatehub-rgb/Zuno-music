@@ -383,19 +383,14 @@ type PlaybackClientCandidate = {
 };
 
 /**
- * Try compatible YouTube player clients in a stable order. The client that
- * most recently resolved a stream successfully is preferred on the next track.
- * Failed clients are temporarily cooled down per video to avoid repeating
- * known transient failures during the same listening session.
+ * Keep the Android/WebView player lightweight: each Innertube playback client
+ * loads a YouTube player script and retains parser/session state. Three stable
+ * clients provide fallback without building up seven heavyweight sessions.
  */
 const PLAYBACK_CLIENTS: PlaybackClientCandidate[] = [
   { clientType: ClientType.MUSIC, label: 'WEB_REMIX' },
-  { clientType: ClientType.VISIONOS, label: 'VISIONOS' },
-  { clientType: ClientType.ANDROID_VR, label: 'ANDROID_VR' },
   { clientType: ClientType.WEB, label: 'WEB' },
   { clientType: ClientType.MWEB, label: 'MWEB' },
-  { clientType: ClientType.WEB_CREATOR, label: 'WEB_CREATOR' },
-  { clientType: ClientType.ANDROID, label: 'ANDROID' },
 ];
 
 const FAILED_CLIENT_COOLDOWN_MS = 60_000;
@@ -601,9 +596,18 @@ export async function resolveYouTubeMusicAudio(videoId: string): Promise<{
       const stream = await resolvePlaybackWithClient(videoId, candidate.clientType);
       lastSuccessfulPlaybackClient = candidate.clientType;
       failedPlaybackClientsUntil.delete(playbackFailureKey(videoId, candidate.clientType));
+      // Keep only the working player session. Failed client instances and
+      // their downloaded player-script state are no longer needed.
+      for (const cachedClientType of playbackClientPromises.keys()) {
+        if (cachedClientType !== candidate.clientType) {
+          playbackClientPromises.delete(cachedClientType);
+        }
+      }
       return stream;
     } catch (error) {
       markPlaybackClientFailed(videoId, candidate.clientType);
+      // Do not retain failed Innertube sessions in the Android WebView heap.
+      playbackClientPromises.delete(candidate.clientType);
       failures.push(candidate.label + ': ' + playbackErrorText(error));
     }
   }

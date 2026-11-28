@@ -233,6 +233,7 @@ public final class ZunoPlaybackPlugin extends Plugin {
             .putExtra("requestHeaders", call.getData().optJSONObject("requestHeaders") == null
                 ? "{}" : call.getData().optJSONObject("requestHeaders").toString());
         try {
+            ZunoPlaybackService.clearLastPlaybackError();
             ContextCompat.startForegroundService(getContext(), intent);
             call.resolve();
         } catch (Exception error) {
@@ -369,16 +370,6 @@ public final class ZunoPlaybackPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void setBassBoost(PluginCall call) {
-        ZunoPlaybackService service = ZunoPlaybackService.getInstance();
-        double requestedLevel = call.getData().optDouble("level", 0.0);
-        if (service != null) {
-            service.setBassBoost((float) Math.max(0.0, Math.min(1.0, requestedLevel)));
-        }
-        call.resolve();
-    }
-
-    @PluginMethod
     public void getState(PluginCall call) {
         ZunoPlaybackService service = ZunoPlaybackService.getInstance();
         ExoPlayer player = service == null ? null : service.getPlayer();
@@ -431,6 +422,11 @@ public final class ZunoPlaybackPlugin extends Plugin {
         }
         if (player != null && player.getPlayerError() != null) {
             state.put("errorMessage", player.getPlayerError().getMessage());
+        } else {
+            String startupError = ZunoPlaybackService.getLastPlaybackError();
+            if (startupError != null && !startupError.isEmpty()) {
+                state.put("errorMessage", startupError);
+            }
         }
         call.resolve(state);
     }
