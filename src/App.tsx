@@ -1128,6 +1128,32 @@ export default function App() {
       if (nativePlaybackActive) {
         void zunoNativePlayback.getState().then((state) => {
           setCurrentTimeSec(Math.floor(state.positionMs / 1000));
+
+          const nativeStartupExpired =
+            nativePlaybackStartedAtRef.current > 0
+            && Date.now() - nativePlaybackStartedAtRef.current >= 8_000;
+          if (
+            nativeStartupExpired
+            && (state.isServiceCreated === false || state.hasPlayer === false)
+          ) {
+            const startupReason = state.isServiceCreated === false
+              ? 'Android medya servisi başlatılamadı.'
+              : 'Android ses oynatıcısı oluşturulamadı.';
+            const failedTrack = allTracks.find((item) => item.id === activeTrackId);
+            setNativePlaybackActive(false);
+            setIsPlaying(false);
+            setActiveTrackId('');
+            nativePlaybackStartedAtRef.current = 0;
+            void zunoNativePlayback.stop().catch(() => undefined);
+            if (failedTrack?.provider === 'youtube-music') {
+              setSelectedYoutubeVideo(youtubeVideoFromTrack(failedTrack));
+              showToast(startupReason + ' Resmî YouTube oynatıcısı yedek olarak açılıyor.');
+            } else {
+              showToast(startupReason);
+            }
+            return;
+          }
+
           if (state.currentMediaId && state.currentMediaId !== activeTrackId) {
             setActiveTrackId(state.currentMediaId);
             setRecentIds((previous) => [
