@@ -36,7 +36,7 @@ function locateBlock(source, pattern, startAt = 0) {
 const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
 rootGradle = rootGradle.replace(
-  /com\\.android\\.tools\\.build:gradle:[0-9.]+/,
+  /com\.android\.tools\.build:gradle:[0-9.]+/,
   'com.android.tools.build:gradle:9.5.1',
 );
 fs.writeFileSync(rootGradlePath, rootGradle);
