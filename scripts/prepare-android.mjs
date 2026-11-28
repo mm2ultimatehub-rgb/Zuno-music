@@ -377,6 +377,7 @@ const serviceSource = `package ${appId}.nativeplayback;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.media.audiofx.BassBoost;
 import androidx.annotation.Nullable;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
@@ -413,6 +414,8 @@ public final class ZunoPlaybackService extends MediaSessionService {
     private static volatile ZunoPlaybackService instance;
     private ExoPlayer player;
     private MediaSession mediaSession;
+    private BassBoost bassBoost;
+    private float bassBoostLevel;
     private String playerUserAgent;
     private String playerHeadersKey;
 
@@ -431,6 +434,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
         if (player != null && selectedUserAgent.equals(playerUserAgent)
             && selectedHeadersKey.equals(playerHeadersKey)) return;
 
+        releaseBassBoost();
         if (mediaSession != null) {
             mediaSession.release();
             mediaSession = null;
@@ -453,6 +457,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
             true
         );
         player.setWakeMode(C.WAKE_MODE_LOCAL);
+        applyBassBoost();
         mediaSession = new MediaSession.Builder(this, player).build();
 
         // Refresh the media notification on the actual playing transition.
@@ -467,6 +472,39 @@ public final class ZunoPlaybackService extends MediaSessionService {
         });
         playerUserAgent = selectedUserAgent;
         playerHeadersKey = selectedHeadersKey;
+    }
+
+    public void setBassBoost(float level) {
+        bassBoostLevel = Math.max(0.0f, Math.min(1.0f, level));
+        applyBassBoost();
+    }
+
+    private void applyBassBoost() {
+        if (player == null) return;
+        try {
+            if (bassBoost == null) {
+                bassBoost = new BassBoost(0, player.getAudioSessionId());
+            }
+            bassBoost.setStrength((short) Math.round(bassBoostLevel * 1000.0f));
+            bassBoost.setEnabled(bassBoostLevel > 0.001f);
+        } catch (Exception ignored) {
+            releaseBassBoost();
+        }
+    }
+
+    private void releaseBassBoost() {
+        if (bassBoost == null) return;
+        try {
+            bassBoost.setEnabled(false);
+        } catch (Exception ignored) {
+            // Audio effects are optional and may be unavailable on some devices.
+        }
+        try {
+            bassBoost.release();
+        } catch (Exception ignored) {
+            // Ignore vendor audio-effect release failures.
+        }
+        bassBoost = null;
     }
 
     private static Map<String, String> parseRequestHeaders(String rawHeaders) {
@@ -644,6 +682,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
             mediaSession.release();
             mediaSession = null;
         }
+        releaseBassBoost();
         if (player != null) {
             player.release();
             player = null;
@@ -1042,6 +1081,16 @@ public final class ZunoPlaybackPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setBassBoost(PluginCall call) {
+        ZunoPlaybackService service = ZunoPlaybackService.getInstance();
+        double requestedLevel = call.getData().optDouble("level", 0.0);
+        if (service != null) {
+            service.setBassBoost((float) Math.max(0.0, Math.min(1.0, requestedLevel)));
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void getState(PluginCall call) {
         ZunoPlaybackService service = ZunoPlaybackService.getInstance();
         ExoPlayer player = service == null ? null : service.getPlayer();
@@ -1057,9 +1106,19 @@ public final class ZunoPlaybackPlugin extends Plugin {
         long duration = player == null ? 0L : player.getDuration();
         state.put("durationMs", duration < 0L ? 0L : duration);
         if (player != null && player.getCurrentMediaItem() != null) {
-            state.put("currentMediaId", player.getCurrentMediaItem().mediaId);
+            MediaItem currentItem = player.getCurrentMediaItem();
+            state.put("currentMediaId", currentItem.mediaId);
+            MediaMetadata metadata = currentItem.mediaMetadata;
+            state.put("currentTitle", metadata.title == null ? "" : metadata.title.toString());
+            state.put("currentArtist", metadata.artist == null ? "" : metadata.artist.toString());
+            state.put("currentAlbum", metadata.albumTitle == null ? "" : metadata.albumTitle.toString());
+            state.put("currentArtworkUrl", metadata.artworkUri == null ? "" : metadata.artworkUri.toString());
         } else {
             state.put("currentMediaId", "");
+            state.put("currentTitle", "");
+            state.put("currentArtist", "");
+            state.put("currentAlbum", "");
+            state.put("currentArtworkUrl", "");
         }
         if (player != null && player.getPlayerError() != null) {
             state.put("errorMessage", player.getPlayerError().getMessage());
