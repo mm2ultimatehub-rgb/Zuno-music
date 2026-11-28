@@ -179,6 +179,7 @@ export default function App() {
   const downloadControllersRef = useRef<Map<string, AbortController>>(new Map());
   const youtubePlaybackRequestRef = useRef(0);
   const nativeForegroundWarningTrackRef = useRef('');
+  const nativePlaybackStartedAtRef = useRef(0);
   const handleSkipRef = useRef<(direction: 'next' | 'prev') => void>(() => undefined);
 
   const [favorites, setFavorites] = useState<string[]>(initial.favorites);
@@ -747,6 +748,8 @@ export default function App() {
   const startYouTubeMusicTrack = useCallback(
     async (track: Track, contextIds?: string[]) => {
       const requestId = ++youtubePlaybackRequestRef.current;
+      nativeForegroundWarningTrackRef.current = '';
+      nativePlaybackStartedAtRef.current = 0;
       const requestedIds = contextIds?.length
         ? new Set(contextIds)
         : new Set(youtubeMusicTracks.map((item) => item.id));
@@ -793,6 +796,7 @@ export default function App() {
             requestHeaders: stream.requestHeaders,
           };
           await zunoNativePlayback.play(currentNativeTrack);
+          nativePlaybackStartedAtRef.current = Date.now();
           if (requestId !== youtubePlaybackRequestRef.current) {
             void zunoNativePlayback.stop();
             return;
@@ -1137,6 +1141,7 @@ export default function App() {
           if (
             state.isPlaying &&
             state.isForegroundService === false &&
+            Date.now() - nativePlaybackStartedAtRef.current >= 8_000 &&
             nativeForegroundWarningTrackRef.current !== activeTrackId
           ) {
             nativeForegroundWarningTrackRef.current = activeTrackId;
@@ -1145,8 +1150,13 @@ export default function App() {
               setNativePlaybackActive(false);
               setIsPlaying(false);
               setActiveTrackId('');
+              nativePlaybackStartedAtRef.current = 0;
               void zunoNativePlayback.stop().catch(() => undefined);
-              showToast('Android medya servisi ön plan durumuna geçemedi. Ana ZUNO otomatik açılmadı.');
+              showToast('Android medya servisi ön plan durumuna geçemedi. Resmî YouTube oynatıcısı yedek olarak açılıyor.');
+              const fallbackTrack = allTracks.find((item) => item.id === activeTrackId);
+              if (fallbackTrack?.provider === 'youtube-music') {
+                setSelectedYoutubeVideo(youtubeVideoFromTrack(fallbackTrack));
+              }
             } else {
               showToast('Android medya servisi arka plan moduna geçemedi.');
             }
