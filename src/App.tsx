@@ -326,7 +326,6 @@ export default function App() {
     zunoAudioEngine.setBassBoost(settings.bassBoost);
     if (nativePlaybackActive) {
       void zunoNativePlayback.setVolume({ volume: settings.volume }).catch(() => undefined);
-      void zunoNativePlayback.setBassBoost({ level: settings.bassBoost }).catch(() => undefined);
     }
   }, [nativePlaybackActive, settings.volume, settings.bassBoost]);
 
