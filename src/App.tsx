@@ -1322,9 +1322,11 @@ export default function App() {
             nativeStartupExpired
             && (state.isServiceCreated === false || state.hasPlayer === false)
           ) {
-            const startupReason = state.isServiceCreated === false
-              ? 'Android medya servisi başlatılamadı.'
-              : 'Android ses oynatıcısı oluşturulamadı.';
+            const startupReason = state.errorMessage
+              ? `Android oynatma başlatılamadı: ${state.errorMessage}`
+              : (state.isServiceCreated === false
+                ? 'Android medya servisi başlatılamadı.'
+                : 'Android ses oynatıcısı oluşturulamadı.');
             const failedTrack = allTracks.find((item) => item.id === activeTrackId);
             setNativePlaybackActive(false);
             setIsPlaying(false);
