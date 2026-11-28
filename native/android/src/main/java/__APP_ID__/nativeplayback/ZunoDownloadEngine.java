@@ -113,8 +113,8 @@ public final class ZunoDownloadEngine {
                     if (name.isEmpty() || value.isEmpty() ||
                         lower.equals("user-agent") || lower.equals("host") ||
                         lower.equals("connection") || lower.equals("content-length") ||
-                        name.indexOf('\\r') >= 0 || name.indexOf('\\n') >= 0 ||
-                        value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) {
+                        name.indexOf('\r') >= 0 || name.indexOf('\n') >= 0 ||
+                        value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) {
                         continue;
                     }
                     requestHeaders.put(name, value);
