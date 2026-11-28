@@ -167,8 +167,6 @@ export default function App() {
   const [youtubeMusicLoading, setYoutubeMusicLoading] = useState(false);
   const [youtubeMusicError, setYoutubeMusicError] = useState<string | null>(null);
   const [externalSearchRevision, setExternalSearchRevision] = useState(0);
-  const [youtubeMusicQueue, setYoutubeMusicQueue] = useState<Track[]>([]);
-  const [youtubeMusicQueueIndex, setYoutubeMusicQueueIndex] = useState(0);
   const [selectedYoutubeVideo, setSelectedYoutubeVideo] = useState<YouTubeVideo | null>(null);
   const allTracks = useMemo(() => {
     const offlineById = new Map(offlineCatalogTracks.map((track) => [track.id, track]));
@@ -936,8 +934,6 @@ export default function App() {
       const tappedIndex = Math.max(0, videoQueue.findIndex((item) => item.id === track.id));
       const orderedQueue = [...videoQueue.slice(tappedIndex), ...videoQueue.slice(0, tappedIndex)];
       setQueue(orderedQueue.map((item) => item.id));
-      setYoutubeMusicQueue(orderedQueue);
-      setYoutubeMusicQueueIndex(0);
 
       if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
       zunoAudioEngine.pause();
@@ -1032,8 +1028,8 @@ export default function App() {
   );
 
   const handleTogglePlay = useCallback(() => {
-    if (activeTrack.provider === 'youtube-music' && !activeTrack.audioUrl) {
-      showToast('YouTube Music ses akışı henüz hazır değil. Parçayı yeniden seç.');
+    if (activeTrack.provider === 'youtube-music') {
+      showToast('YouTube oynatmasını resmî oynatıcı içindeki kontrollerden yönet.');
       return;
     }
     if (nativePlaybackActive) {
@@ -1328,45 +1324,6 @@ export default function App() {
     async (track: Track) => {
       if (track.provider === 'youtube-music') {
         showToast('YouTube içerikleri ZUNO üzerinden indirilemez. Çevrimdışı dinleme için YouTube Music uygulamasını kullan.');
-        return;
-      }
-      const existing = downloads.find((item) => item.trackId === track.id);
-        try {
-          if (existing?.status === 'completed') {
-            showToast(`${track.title} çevrimdışı kullanıma hazır`);
-            return;
-          }
-          if (existing?.status === 'downloading' || existing?.status === 'queued') {
-            await zunoNativePlayback.pauseDownload({ id: track.id });
-            showToast(`İndirme duraklatıldı: ${track.title}`);
-            return;
-          }
-          // Signed stream URLs expire. Resolve a fresh URL for both new downloads
-          // and retries, then let Media3 own the transfer and persistent cache.
-          const stream = await resolveYouTubeMusicAudio(track.providerTrackId || '');
-          if (existing?.status === 'paused' || existing?.status === 'error') {
-            await zunoNativePlayback.resumeDownload({ id: track.id, track, stream });
-            showToast(`İndirme devam ediyor: ${track.title}`);
-            return;
-          }
-          await zunoNativePlayback.downloadTrack({ track, stream });
-          setDownloads((previous) => [
-            {
-              id: track.id,
-              trackId: track.id,
-              status: 'queued',
-              progress: 0,
-              downloadedMb: 0,
-              totalMb: 0,
-              addedAt: Date.now(),
-            },
-            ...previous.filter((download) => download.trackId !== track.id),
-          ]);
-          showToast(`İndirme kuyruğa eklendi: ${track.title}`);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Yerel indirme başlatılamadı.';
-          showToast(`${track.title} indirilemedi: ${message}`);
-        }
         return;
       }
       const existing = downloads.find((item) => item.trackId === track.id);
@@ -2282,7 +2239,6 @@ export default function App() {
         video={selectedYoutubeVideo}
         onStop={() => {
           setSelectedYoutubeVideo(null);
-          setYoutubeMusicQueue([]);
           setActiveTrackId('');
           setCurrentTimeSec(0);
           setIsPlaying(false);
