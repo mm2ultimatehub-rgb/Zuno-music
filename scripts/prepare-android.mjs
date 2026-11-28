@@ -917,50 +917,66 @@ object YoutubeAudioResolver {
                 }
                 val appContext = context.applicationContext
                 val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
-                val (visitorData, tokens) = YoutubePlaybackAuth.mintTokens(appContext, videoId)
-                val request = YoutubeiStreamRequest(
-                    mediaId = videoId,
-                    quality = YoutubeiAudioQuality.HIGH,
-                    networkMetered = connectivity?.isActiveNetworkMetered ?: true,
-                    authFingerprint = sha1(visitorData),
-                    visitorData = visitorData,
-                    sessionPoToken = tokens.sessionToken,
-                    videoPoToken = tokens.playerToken,
-                    language = "en",
-                    location = "AZ",
-                    timezone = TimeZone.getDefault().id,
-                )
-                val stream = getResolver(appContext).resolve(
-                    request = request,
-                    priority = YoutubeiResolutionPriority.FOREGROUND,
-                    videoPoTokenProvider = { replacementMediaId ->
-                        // ArchiveTune supplies a separate content-bound token if
-                        // the resolver has to try a different canonical music video.
-                        YoutubePlaybackAuth.mintPlayerToken(
-                            context = appContext,
-                            videoId = replacementMediaId,
+                var lastResolutionFailure: Throwable? = null
+                for (attempt in 0..1) {
+                    try {
+                        // Rebuild the anonymous visitor session and BotGuard minter
+                        // after a rejected player response. YouTube Music commonly
+                        // returns HTTP 400 for stale/mismatched playback tokens;
+                        // the first response must not permanently fail the track.
+                        val (visitorData, tokens) = YoutubePlaybackAuth.mintTokens(appContext, videoId)
+                        val request = YoutubeiStreamRequest(
+                            mediaId = videoId,
+                            quality = YoutubeiAudioQuality.HIGH,
+                            networkMetered = connectivity?.isActiveNetworkMetered ?: true,
+                            authFingerprint = sha1(visitorData),
                             visitorData = visitorData,
+                            sessionPoToken = tokens.sessionToken,
+                            videoPoToken = tokens.playerToken,
+                            language = "en",
+                            location = "AZ",
+                            timezone = TimeZone.getDefault().id,
                         )
-                    },
-                )
-                val headers = JSONObject()
-                stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
-                val userAgent = stream.requestHeaders.entries
-                    .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
-                    ?.value
-                    ?: "com.google.android.youtube/21.03.36 (Linux; Android 16)"
-                result.complete(
-                    JSONObject()
-                        .put("url", stream.url)
-                        .put("mimeType", stream.mimeType)
-                        .put("bitrate", stream.bitrate)
-                        .put("userAgent", userAgent)
-                        .put("requestHeaders", headers)
-                        .put("expiresAtMs", stream.expiresAtMs)
-                        .put("formatId", stream.formatId)
-                        .put("sampleRate", stream.sampleRate ?: JSONObject.NULL)
-                        .put("contentLength", stream.contentLength),
-                )
+                        val stream = getResolver(appContext).resolve(
+                            request = request,
+                            priority = YoutubeiResolutionPriority.FOREGROUND,
+                            videoPoTokenProvider = { replacementMediaId ->
+                                YoutubePlaybackAuth.mintPlayerToken(
+                                    context = appContext,
+                                    videoId = replacementMediaId,
+                                    visitorData = visitorData,
+                                )
+                            },
+                        )
+                        val headers = JSONObject()
+                        stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
+                        val userAgent = stream.requestHeaders.entries
+                            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+                            ?.value
+                            ?: "com.google.android.youtube/21.03.36 (Linux; Android 16)"
+                        result.complete(
+                            JSONObject()
+                                .put("url", stream.url)
+                                .put("mimeType", stream.mimeType)
+                                .put("bitrate", stream.bitrate)
+                                .put("userAgent", userAgent)
+                                .put("requestHeaders", headers)
+                                .put("expiresAtMs", stream.expiresAtMs)
+                                .put("formatId", stream.formatId)
+                                .put("sampleRate", stream.sampleRate ?: JSONObject.NULL)
+                                .put("contentLength", stream.contentLength),
+                        )
+                        return@launch
+                    } catch (failure: Throwable) {
+                        lastResolutionFailure = failure
+                        if (attempt == 0) {
+                            Log.w(TAG, "ArchiveTune resolver failed once; refreshing visitorData and BotGuard tokens", failure)
+                            BotGuardTokenGenerator.invalidateAll()
+                            YoutubePlaybackAuth.visitorData(appContext, forceRefresh = true)
+                        }
+                    }
+                }
+                throw lastResolutionFailure ?: IllegalStateException("ArchiveTune playback resolver returned no stream")
             } catch (failure: Throwable) {
                 Log.e(TAG, "ArchiveTune YouTube playback resolution failed", failure)
                 result.completeExceptionally(failure)
