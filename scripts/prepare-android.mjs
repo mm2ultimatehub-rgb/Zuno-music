@@ -56,12 +56,36 @@ rootGradle = rootGradle.replace(
   /com\\.android\\.tools\\.build:gradle:[0-9.]+/,
   'com.android.tools.build:gradle:9.5.1',
 );
-if (!rootGradle.includes('kotlin-gradle-plugin')) {
-  const rootDependencies = locateBlock(rootGradle, /dependencies\\s*\\{/);
-  if (!rootDependencies) throw new Error('Could not locate Android root Gradle dependencies.');
-  rootGradle = rootGradle.slice(0, rootDependencies.close)
-    + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\\n"
-    + rootGradle.slice(rootDependencies.close);
+if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
+  const buildscriptBlock = locateBlock(rootGradle, /\\bbuildscript\\s*\\{/);
+  if (!buildscriptBlock) {
+    // Some Capacitor templates use the plugins DSL and have no root buildscript block.
+    // Add an isolated buildscript block with the repositories needed by the Kotlin plugin.
+    rootGradle = `buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21' }
+}
+` + rootGradle;
+  } else {
+    const buildscriptText = rootGradle.slice(buildscriptBlock.open + 1, buildscriptBlock.close);
+    if (!/\\brepositories\\s*\\{/.test(buildscriptText)) {
+      rootGradle = rootGradle.slice(0, buildscriptBlock.close)
+        + "\\n    repositories { google(); mavenCentral() }\\n"
+        + rootGradle.slice(buildscriptBlock.close);
+    }
+
+    const refreshedBuildscript = locateBlock(rootGradle, /\\bbuildscript\\s*\\{/);
+    const rootDependencies = locateBlock(rootGradle, /\\bdependencies\\s*\\{/, refreshedBuildscript.open + 1);
+    if (rootDependencies && rootDependencies.start < refreshedBuildscript.close) {
+      rootGradle = rootGradle.slice(0, rootDependencies.close)
+        + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\\n"
+        + rootGradle.slice(rootDependencies.close);
+    } else {
+      rootGradle = rootGradle.slice(0, refreshedBuildscript.close)
+        + "\\n    dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21' }\\n"
+        + rootGradle.slice(refreshedBuildscript.close);
+    }
+  }
 }
 fs.writeFileSync(rootGradlePath, rootGradle);
 
