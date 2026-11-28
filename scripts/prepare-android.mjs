@@ -870,6 +870,7 @@ import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiNetworkConfigu
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiResolutionPriority
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiResolver
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiStreamRequest
+import moe.rukamori.archivetune.utils.potoken.BotGuardTokenGenerator
 import okhttp3.Dns
 import org.json.JSONObject
 
