@@ -279,11 +279,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     </button>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      {track.provider === 'youtube-music' ? (
-                        <span className="px-2 text-[10px] font-medium opacity-50" title="YouTube Music resmî oynatıcı ile açılır">
-                          YouTube oynatıcı
-                        </span>
-                      ) : track.provider === 'audius' && !track.downloadable ? (
+                      {track.provider === 'audius' && !track.downloadable ? (
                         <span className="px-2 text-[10px] font-medium opacity-50" title={tr("Sanatçı indirmeye izin vermiyor")}>
                           {tr("İndirme kapalı")}
                         </span>
