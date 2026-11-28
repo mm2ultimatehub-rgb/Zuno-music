@@ -45,7 +45,8 @@ function locateBlock(source, pattern, startAt = 0) {
   return null;
 }
 
-// Kotlin is needed for the ArchiveTune/ZUNO native resolver.
+// AGP 9.5.1 provides Kotlin support directly, so no standalone Kotlin plugin
+// or separately pinned Kotlin Gradle plugin is needed.
 const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
 // Match the API 37 / Android Gradle Plugin toolchain used by the main ZUNO
@@ -54,14 +55,11 @@ rootGradle = rootGradle.replace(
   /com\.android\.tools\.build:gradle:[0-9.]+/,
   'com.android.tools.build:gradle:9.5.1',
 );
-if (!rootGradle.includes('kotlin-gradle-plugin')) {
-  const rootDependencies = locateBlock(rootGradle, /dependencies\s*\{/);
-  if (!rootDependencies) throw new Error('Could not locate Android root Gradle dependencies.');
-  rootGradle = rootGradle.slice(0, rootDependencies.close)
-    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\n"
-    + rootGradle.slice(rootDependencies.close);
-  fs.writeFileSync(rootGradlePath, rootGradle);
-}
+rootGradle = rootGradle.replace(
+  /^\s*classpath ['"]org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^'"]+['"]\s*\r?\n/gm,
+  '',
+);
+fs.writeFileSync(rootGradlePath, rootGradle);
 
 const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrapper.properties');
 let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
@@ -81,7 +79,6 @@ const resolverBuildFile = path.join(resolverProjectPath, 'build.gradle.kts');
 fs.rmSync(resolverBuildFile, { force: true });
 fs.writeFileSync(path.join(resolverProjectPath, 'build.gradle'), `
 apply plugin: 'com.android.library'
-apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
     namespace 'moe.rukamori.archivetune.morideobfuscator'
@@ -91,7 +88,6 @@ android {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
-    kotlinOptions { jvmTarget = '21' }
 }
 
 dependencies {
@@ -109,12 +105,6 @@ if (!settings.includes("include ':zuno-obfuscator'")) {
 }
 
 let gradle = fs.readFileSync(appGradlePath, 'utf8');
-if (!gradle.includes("apply plugin: 'org.jetbrains.kotlin.android'")) {
-  gradle = gradle.replace(
-    "apply plugin: 'com.android.application'",
-    "apply plugin: 'com.android.application'\napply plugin: 'org.jetbrains.kotlin.android'",
-  );
-}
 if (!gradle.includes("implementation project(':zuno-obfuscator')")) {
   const moduleDependencies = locateBlock(gradle, /dependencies\s*\{/);
   if (!moduleDependencies) throw new Error('Could not locate app dependencies for native YouTube resolver.');
@@ -126,7 +116,7 @@ if (!gradle.includes("sourceCompatibility JavaVersion.VERSION_21")) {
   const androidConfig = locateBlock(gradle, /android\s*\{/);
   if (!androidConfig) throw new Error('Could not locate Android app configuration for Kotlin.');
   gradle = gradle.slice(0, androidConfig.close)
-    + "\n    compileOptions { sourceCompatibility JavaVersion.VERSION_21; targetCompatibility JavaVersion.VERSION_21 }\n    kotlinOptions { jvmTarget = '21' }\n"
+    + "\n    compileOptions { sourceCompatibility JavaVersion.VERSION_21; targetCompatibility JavaVersion.VERSION_21 }\n"
     + gradle.slice(androidConfig.close);
 }
 const defaultConfig = locateBlock(gradle, /\bdefaultConfig\s*\{/);
