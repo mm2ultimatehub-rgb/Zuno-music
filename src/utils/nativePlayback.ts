@@ -13,10 +13,21 @@ export interface NativePlaybackTrack {
   requestHeaders?: Record<string, string>;
 }
 
+export interface NativePlaybackQueueItem {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  artworkUrl?: string;
+}
+
 export interface NativePlaybackState {
   isPlaying: boolean;
   positionMs: number;
   durationMs: number;
+  queue?: NativePlaybackQueueItem[];
+  repeatMode?: 'off' | 'one' | 'all';
+  shuffleEnabled?: boolean;
   playWhenReady?: boolean;
   isLoading?: boolean;
   isEnded?: boolean;
