@@ -298,7 +298,6 @@ public final class ZunoPlaybackService extends MediaSessionService {
             mediaSession.release();
             mediaSession = null;
         }
-        releaseBassBoost();
         if (player != null) {
             player.release();
             player = null;
