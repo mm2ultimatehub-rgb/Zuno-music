@@ -71,33 +71,83 @@ function iterableItems(value: unknown): unknown[] {
  * localised response layouts where youtubei.js does not populate response.songs.
  */
 function collectMusicItems(root: unknown, acceptedTypes: Set<string>): RawMusicItem[] {
+  // YouTube's home response can contain a very large, deeply nested renderer tree.
+  // Bound both the traversal depth and work so a malformed response cannot stall
+  // or exhaust the Android WebView during application startup.
+  const MAX_RESULTS = 260;
+  const MAX_VISITED_NODES = 16_000;
+  const MAX_CHILDREN_PER_NODE = 256;
+  const MAX_DEPTH = 40;
   const results: RawMusicItem[] = [];
-  const seen = new WeakSet<object>();
+  const visited = new WeakSet<object>();
+  const added = new WeakSet<object>();
   const page = root as {
     contents_memo?: { getType?: (...types: unknown[]) => unknown[] };
     continuation_contents_memo?: { getType?: (...types: unknown[]) => unknown[] };
   } | null;
 
+  const addCandidate = (value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    const item = value as RawMusicItem;
+    if (added.has(item)) return;
+    added.add(item);
+    if (
+      typeof item.item_type === 'string'
+      && acceptedTypes.has(item.item_type)
+      && titleOf(item)
+      && results.length < MAX_RESULTS
+    ) {
+      results.push(item);
+    }
+  };
+
   for (const memo of [page?.contents_memo, page?.continuation_contents_memo]) {
-    if (!memo?.getType) continue;
+    if (!memo?.getType || results.length >= MAX_RESULTS) continue;
     try {
-      for (const value of memo.getType(YTNodes.MusicResponsiveListItem, YTNodes.MusicTwoRowItem)) {
-        const item = value as RawMusicItem;
-        if (item.item_type && acceptedTypes.has(item.item_type) && titleOf(item)) results.push(item);
+      const memoItems = memo.getType(YTNodes.MusicResponsiveListItem, YTNodes.MusicTwoRowItem);
+      for (let index = 0; index < Math.min(memoItems.length, MAX_RESULTS); index += 1) {
+        addCandidate(memoItems[index]);
+        if (results.length >= MAX_RESULTS) break;
       }
     } catch {
-      // Older or changed parser memo implementations are handled by the recursive walk below.
+      // Older or changed parser memo implementations are handled by the bounded walk below.
     }
   }
 
-  const visit = (value: unknown) => {
-    if (!value || typeof value !== 'object' || seen.has(value)) return;
-    seen.add(value);
-    const item = value as RawMusicItem;
-    if (item.item_type && acceptedTypes.has(item.item_type) && titleOf(item)) results.push(item);
-    for (const child of Object.values(value)) visit(child);
-  };
-  visit(root);
+  const stack: Array<{ value: unknown; depth: number }> = [{ value: root, depth: 0 }];
+  let visitedNodes = 0;
+  while (
+    stack.length > 0
+    && visitedNodes < MAX_VISITED_NODES
+    && results.length < MAX_RESULTS
+  ) {
+    const current = stack.pop();
+    if (!current || current.depth > MAX_DEPTH) continue;
+    const value = current.value;
+    if (!value || typeof value !== 'object' || visited.has(value)) continue;
+
+    visited.add(value);
+    visitedNodes += 1;
+    addCandidate(value);
+
+    let children: unknown[] = [];
+    try {
+      children = Array.isArray(value)
+        ? value
+        : Object.values(value as Record<string, unknown>);
+    } catch {
+      continue;
+    }
+
+    const childCount = Math.min(children.length, MAX_CHILDREN_PER_NODE);
+    for (let index = childCount - 1; index >= 0; index -= 1) {
+      const child = children[index];
+      if (child && typeof child === 'object') {
+        stack.push({ value: child, depth: current.depth + 1 });
+      }
+    }
+  }
+
   return results;
 }
 
@@ -818,37 +868,34 @@ export async function loadYouTubeMusicHome(
 
   const pending = (async () => {
     const client = await getMusicClient();
-    const acceptedTypes = new Set(['artist', 'song', 'video', 'album']);
-    const [feedResult, popularResult, newMusicResult] = await Promise.allSettled([
-      client.music.getHomeFeed(),
-      searchYouTubeMusic('popular songs'),
-      searchYouTubeMusic('new music'),
-    ]);
-
     if (options.signal?.aborted) {
       throw new DOMException('The request was cancelled.', 'AbortError');
     }
 
-    const homeFeed = feedResult.status === 'fulfilled' ? feedResult.value : null;
+    // Load the personalised home feed first. Extra searches are only used as a
+    // fallback when the feed is empty or unusually small, avoiding three large
+    // simultaneous YouTube responses on every cold app launch.
+    const feedResult = await Promise.allSettled([client.music.getHomeFeed()]);
+    if (options.signal?.aborted) {
+      throw new DOMException('The request was cancelled.', 'AbortError');
+    }
+
+    const homeFeed = feedResult[0].status === 'fulfilled' ? feedResult[0].value : null;
+    const acceptedTypes = new Set(['artist', 'song', 'video', 'album']);
     const feedPageItems = homeFeed
       ? collectMusicItems(homeFeed.page, acceptedTypes)
       : [];
-    const feedShelfItems = homeFeed
-      ? collectMusicItems(
-          { shelves: iterableItems((homeFeed as unknown as { shelves?: unknown }).shelves) },
-          acceptedTypes,
-        )
-      : [];
-
-    const feedItems = [...feedPageItems, ...feedShelfItems];
     const feedShelves = homeFeed
-      ? iterableItems((homeFeed as unknown as { shelves?: unknown }).shelves)
+      ? iterableItems((homeFeed as unknown as { shelves?: unknown }).shelves).slice(0, 8)
       : [];
+    const feedShelfItems: RawMusicItem[] = [];
     const feedSections = feedShelves
       .map((shelf, index) => {
         const shelfRecord = shelf as { title?: unknown };
+        const shelfItems = collectMusicItems(shelf, acceptedTypes);
+        feedShelfItems.push(...shelfItems);
         const shelfTracks = uniqueById(
-          collectMusicItems(shelf, acceptedTypes)
+          shelfItems
             .filter((item) => item.item_type === 'song' || item.item_type === 'video')
             .map(mapTrack)
             .filter((item): item is Track => Boolean(item)),
@@ -856,47 +903,61 @@ export async function loadYouTubeMusicHome(
         return {
           id: 'youtube-home-' + index,
           title: itemText(shelfRecord.title) || 'Müzik önerileri',
-          tracks: shelfTracks.slice(0, 24),
+          tracks: shelfTracks.slice(0, 16),
         };
       })
-      .filter((section) => section.tracks.length > 0)
-      .slice(0, 8);
+      .filter((section) => section.tracks.length > 0);
 
+    const feedItems = [...feedPageItems, ...feedShelfItems];
     const feedTracks = uniqueById(feedItems
       .filter((item) => item.item_type === 'song' || item.item_type === 'video')
       .map(mapTrack)
-      .filter((item): item is Track => Boolean(item)));
-    const feedAlbums = feedItems
+      .filter((item): item is Track => Boolean(item))).slice(0, 100);
+    const feedAlbums = uniqueById(feedItems
       .filter((item) => item.item_type === 'album')
       .map(mapAlbum)
-      .filter((item): item is Album => Boolean(item));
-    const feedArtists = feedItems
+      .filter((item): item is Album => Boolean(item))).slice(0, 60);
+    const feedArtists = uniqueById(feedItems
       .filter((item) => item.item_type === 'artist')
       .map(mapArtist)
-      .filter((item): item is Artist => Boolean(item));
+      .filter((item): item is Artist => Boolean(item))).slice(0, 60);
 
-    const popular = popularResult.status === 'fulfilled' ? popularResult.value : null;
-    const newMusic = newMusicResult.status === 'fulfilled' ? newMusicResult.value : null;
+    let popular: YouTubeMusicSearchResults | null = null;
+    let newMusic: YouTubeMusicSearchResults | null = null;
+    let popularError: unknown = null;
+    if (feedTracks.length < 14) {
+      const [popularResult, newMusicResult] = await Promise.allSettled([
+        searchYouTubeMusic('popular songs'),
+        searchYouTubeMusic('new music'),
+      ]);
+      if (options.signal?.aborted) {
+        throw new DOMException('The request was cancelled.', 'AbortError');
+      }
+      if (popularResult.status === 'fulfilled') popular = popularResult.value;
+      else popularError = popularResult.reason;
+      if (newMusicResult.status === 'fulfilled') newMusic = newMusicResult.value;
+    }
+
     const sections = [...feedSections];
     if (popular?.tracks.length) {
       sections.push({
         id: 'youtube-popular',
         title: 'Popüler parçalar',
-        tracks: popular.tracks.slice(0, 24),
+        tracks: popular.tracks.slice(0, 16),
       });
     }
     if (newMusic?.tracks.length) {
       sections.push({
         id: 'youtube-new-music',
         title: 'Yeni müzikler',
-        tracks: newMusic.tracks.slice(0, 24),
+        tracks: newMusic.tracks.slice(0, 16),
       });
     }
     if (sections.length === 0 && feedTracks.length > 0) {
       sections.push({
         id: 'youtube-home-fallback',
         title: 'YouTube Music ana sayfası',
-        tracks: feedTracks.slice(0, 24),
+        tracks: feedTracks.slice(0, 16),
       });
     }
 
@@ -904,22 +965,21 @@ export async function loadYouTubeMusicHome(
       ...feedTracks,
       ...(popular?.tracks || []),
       ...(newMusic?.tracks || []),
-    ]);
+    ]).slice(0, 120);
     const albums = uniqueById([
       ...feedAlbums,
       ...(popular?.albums || []),
       ...(newMusic?.albums || []),
-    ]);
+    ]).slice(0, 80);
     const artists = uniqueById([
       ...feedArtists,
       ...(popular?.artists || []),
       ...(newMusic?.artists || []),
-    ]);
+    ]).slice(0, 80);
 
     if (tracks.length === 0) {
-      const feedError = feedResult.status === 'rejected' ? feedResult.reason : null;
-      const searchError = popularResult.status === 'rejected' ? popularResult.reason : null;
-      const reason = feedError || searchError;
+      const feedError = feedResult[0].status === 'rejected' ? feedResult[0].reason : null;
+      const reason = feedError || popularError;
       if (reason instanceof Error) throw new YouTubeMusicError(reason.message);
       throw new YouTubeMusicError('YouTube Music ana sayfa kataloğunda şu anda oynatılabilir parça bulunamadı.');
     }
