@@ -37,7 +37,7 @@ export interface NativeResolvedAudioStream {
   bitrate: number;
   userAgent: string;
   requestHeaders: Record<string, string>;
-  expiresAtMs: number;
+  expiresAtMs?: number;
 }
 
 export type NativeDownloadStatus =
@@ -58,7 +58,6 @@ export interface NativeDownloadSnapshot {
 }
 
 interface ZunoPlaybackPlugin {
-  resolveAudio(options: { videoId: string }): Promise<NativeResolvedAudioStream>;
   play(track: NativePlaybackTrack): Promise<void>;
   setQueue(options: { tracks: NativePlaybackTrack[]; startIndex: number }): Promise<void>;
   setRepeatMode(options: { mode: 'off' | 'one' | 'all' }): Promise<void>;
@@ -71,10 +70,10 @@ interface ZunoPlaybackPlugin {
   setVolume(options: { volume: number }): Promise<void>;
   setBassBoost(options: { level: number }): Promise<void>;
   getState(): Promise<NativePlaybackState>;
-  downloadTrack(options: { track: Track }): Promise<void>;
+  downloadTrack(options: { track: Track; stream: NativeResolvedAudioStream }): Promise<void>;
   getDownloads(): Promise<{ downloads: NativeDownloadSnapshot[] }>;
   pauseDownload(options: { id: string }): Promise<void>;
-  resumeDownload(options: { id: string }): Promise<void>;
+  resumeDownload(options: { id: string; track: Track; stream: NativeResolvedAudioStream }): Promise<void>;
   removeDownload(options: { id: string }): Promise<void>;
   addListener(
     eventName: 'downloadChanged',
