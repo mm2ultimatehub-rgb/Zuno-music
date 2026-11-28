@@ -361,22 +361,31 @@ export async function resolveYouTubeMusicAudio(videoId: string): Promise<{
     throw new YouTubeMusicError('YouTube Music parça kimliği geçersiz.');
   }
 
-  // Android uses the native ArchiveTune/ZUNO resolver and then passes the
-  // resolved GoogleVideo URL directly to this app's own Media3 service.
+  const failures: string[] = [];
+
+  // Android first tries the native ArchiveTune/ZUNO resolver, which feeds
+  // the Media3 foreground service. If YouTube returns no direct audio format
+  // (or the native resolver otherwise fails), do not stop playback here:
+  // fall through to the same Android client ladder used by desktop/web.
   if (isAndroidNativePlayback()) {
-    return zunoNativePlayback.resolveAudio({ videoId });
+    try {
+      return await zunoNativePlayback.resolveAudio({ videoId });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Bilinmeyen native çözümleme hatası';
+      failures.push(`native: ${reason}`);
+    }
   }
 
   // Prefer YouTube's Android playback clients. WEB_REMIX (ClientType.MUSIC)
   // is useful for catalogue/search but is not a dependable media-playback
   // client. YouTube can also change playback availability per client, so
-  // attempt a small direct-URL fallback ladder.
+  // attempt a small direct-URL fallback ladder on every platform, including
+  // Android when its native resolver cannot provide a stream.
   const playbackClients = [
     ClientType.ANDROID_MUSIC,
     ClientType.ANDROID_VR,
     ClientType.ANDROID,
   ];
-  const failures: string[] = [];
 
   for (const clientType of playbackClients) {
     try {
