@@ -8,6 +8,7 @@ export interface NativePlaybackTrack {
   album?: string;
   artworkUrl?: string;
   userAgent: string;
+  requestHeaders?: Record<string, string>;
 }
 
 export interface NativePlaybackState {
@@ -22,7 +23,17 @@ export interface NativePlaybackState {
   errorMessage?: string;
 }
 
+export interface NativeResolvedAudioStream {
+  url: string;
+  mimeType: string;
+  bitrate: number;
+  userAgent: string;
+  requestHeaders: Record<string, string>;
+  expiresAtMs: number;
+}
+
 interface ZunoPlaybackPlugin {
+  resolveAudio(options: { videoId: string }): Promise<NativeResolvedAudioStream>;
   play(track: NativePlaybackTrack): Promise<void>;
   setQueue(options: { tracks: NativePlaybackTrack[]; startIndex: number }): Promise<void>;
   setRepeatMode(options: { mode: 'off' | 'one' | 'all' }): Promise<void>;
