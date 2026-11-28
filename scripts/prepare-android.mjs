@@ -82,7 +82,7 @@ if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
         + rootGradle.slice(rootDependencies.close);
     } else {
       rootGradle = rootGradle.slice(0, refreshedBuildscript.close)
-        + "\\n    dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21' }\\n"
+        + "\n    dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21' }\n"
         + rootGradle.slice(refreshedBuildscript.close);
     }
   }
