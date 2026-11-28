@@ -51,30 +51,40 @@ public final class ZunoPlaybackPlugin extends Plugin {
         ZunoDownloadEngine.getDownloadManager(getContext()).addListener(downloadListener);
     }
 
+    private DownloadRequest buildDownloadRequest(JSONObject track, JSONObject stream) throws Exception {
+        String id = track.optString("id", "").trim();
+        String videoId = track.optString("providerTrackId", "").trim();
+        String url = stream.optString("url", "").trim();
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        if (!id.matches("[A-Za-z0-9._:-]{1,180}") ||
+            !videoId.matches("[A-Za-z0-9_-]{11}") ||
+            !"youtube-music".equals(track.optString("provider")) ||
+            !"https".equalsIgnoreCase(uri.getScheme()) ||
+            !(host.equals("googlevideo.com") || host.endsWith(".googlevideo.com"))) {
+            throw new IllegalArgumentException("A valid YouTube Music track and HTTPS audio stream are required.");
+        }
+
+        JSONObject payload = new JSONObject()
+            .put("track", track)
+            .put("stream", stream);
+        return new DownloadRequest.Builder(id, uri)
+            .setMimeType(stream.optString("mimeType", "audio/mp4"))
+            .setCustomCacheKey(id)
+            .setData(payload.toString().getBytes(StandardCharsets.UTF_8))
+            .build();
+    }
+
     @PluginMethod
     public void downloadTrack(PluginCall call) {
         JSONObject track = call.getData().optJSONObject("track");
-        if (track == null) {
-            call.reject("Track metadata is required.");
-            return;
-        }
-        String id = track.optString("id", "").trim();
-        String videoId = track.optString("providerTrackId", "").trim();
-        if (!id.matches("[A-Za-z0-9._:-]{1,180}") ||
-            !videoId.matches("[A-Za-z0-9_-]{11}") ||
-            !"youtube-music".equals(track.optString("provider"))) {
-            call.reject("A valid YouTube Music track is required.");
+        JSONObject stream = call.getData().optJSONObject("stream");
+        if (track == null || stream == null) {
+            call.reject("Track metadata and a freshly resolved audio stream are required.");
             return;
         }
         try {
-            DownloadRequest request = new DownloadRequest.Builder(
-                id,
-                Uri.parse("https://www.youtube.com/watch?v=" + videoId)
-            )
-                .setMimeType("audio/mp4")
-                .setCustomCacheKey(id)
-                .setData(track.toString().getBytes(StandardCharsets.UTF_8))
-                .build();
+            DownloadRequest request = buildDownloadRequest(track, stream);
             DownloadService.sendAddDownload(
                 getContext(), ZunoDownloadService.class, request, Download.STOP_REASON_NONE, true
             );
@@ -128,33 +138,21 @@ public final class ZunoPlaybackPlugin extends Plugin {
     @PluginMethod
     public void resumeDownload(PluginCall call) {
         String id = call.getString("id", "").trim();
-        if (id.isEmpty()) {
-            call.reject("A download ID is required.");
+        JSONObject track = call.getData().optJSONObject("track");
+        JSONObject stream = call.getData().optJSONObject("stream");
+        if (id.isEmpty() || track == null || stream == null || !id.equals(track.optString("id", ""))) {
+            call.reject("A matching track and freshly resolved stream are required to resume.");
             return;
         }
-        final DownloadIndex index =
-            ZunoDownloadEngine.getDownloadManager(getContext()).getDownloadIndex();
-        DOWNLOAD_QUERY_EXECUTOR.execute(() -> {
-            try {
-                Download existing = index.getDownload(id);
-                if (existing == null) {
-                    call.reject("The download record no longer exists.");
-                    return;
-                }
-                if (existing.state == Download.STATE_FAILED) {
-                    DownloadService.sendAddDownload(
-                        getContext(), ZunoDownloadService.class, existing.request, true
-                    );
-                } else {
-                    DownloadService.sendSetStopReason(
-                        getContext(), ZunoDownloadService.class, id, Download.STOP_REASON_NONE, true
-                    );
-                }
-                call.resolve();
-            } catch (Exception error) {
-                call.reject("Could not resume download: " + error.getMessage(), error);
-            }
-        });
+        try {
+            DownloadRequest request = buildDownloadRequest(track, stream);
+            DownloadService.sendAddDownload(
+                getContext(), ZunoDownloadService.class, request, Download.STOP_REASON_NONE, true
+            );
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not resume download: " + error.getMessage(), error);
+        }
     }
 
     @PluginMethod
@@ -176,9 +174,14 @@ public final class ZunoPlaybackPlugin extends Plugin {
 
     private JSObject downloadSnapshot(Download download, Exception finalException) {
         try {
-            JSONObject track = new JSONObject(
+            JSONObject payload = new JSONObject(
                 new String(download.request.data, StandardCharsets.UTF_8)
             );
+            // Older releases stored the track JSON directly; newer requests
+            // store track metadata separately from the short-lived stream URL.
+            JSONObject track = payload.optJSONObject("track") == null
+                ? payload
+                : payload.getJSONObject("track");
             JSObject result = new JSObject();
             result.put("id", download.request.id);
             String status;
@@ -207,29 +210,6 @@ public final class ZunoPlaybackPlugin extends Plugin {
         } catch (Exception ignored) {
             return null;
         }
-    }
-
-    @PluginMethod
-    public void resolveAudio(PluginCall call) {
-        String videoId = call.getString("videoId");
-        if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) {
-            call.reject("A valid YouTube video ID is required.");
-            return;
-        }
-        YoutubeAudioResolver.resolve(getContext(), videoId).whenComplete((result, error) -> {
-            if (error != null) {
-                Throwable cause = error.getCause() == null ? error : error.getCause();
-                Exception exception = cause instanceof Exception
-                    ? (Exception) cause : new Exception(cause);
-                call.reject("Native YouTube audio resolution failed: " + cause.getMessage(), exception);
-                return;
-            }
-            try {
-                call.resolve(new JSObject(result.toString()));
-            } catch (org.json.JSONException jsonError) {
-                call.reject("Could not convert the resolved audio stream to JSON.", jsonError);
-            }
-        });
     }
 
     @PluginMethod
