@@ -326,6 +326,7 @@ export default function App() {
     zunoAudioEngine.setBassBoost(settings.bassBoost);
     if (nativePlaybackActive) {
       void zunoNativePlayback.setVolume({ volume: settings.volume }).catch(() => undefined);
+      void zunoNativePlayback.setBassBoost({ level: settings.bassBoost }).catch(() => undefined);
     }
   }, [nativePlaybackActive, settings.volume, settings.bassBoost]);
 
@@ -418,6 +419,59 @@ export default function App() {
       removeRemovedListener?.();
     };
   }, [applyNativeDownloadSnapshot, showToast]);
+
+  // Reconnect the ZUNO UI to an Android MediaSession after the WebView is recreated.
+  // Playback belongs to the native service, so a screen/activity recreation must not
+  // make the app appear stopped while audio is still playing.
+  useEffect(() => {
+    if (!isAndroidNativePlayback()) return;
+    let active = true;
+
+    void zunoNativePlayback.getState().then((state) => {
+      if (
+        !active ||
+        !state.isServiceCreated ||
+        !state.hasPlayer ||
+        !state.currentMediaId
+      ) return;
+
+      const id = state.currentMediaId;
+      if (!id.startsWith('youtube-music-')) return;
+      const providerTrackId = id.slice('youtube-music-'.length);
+      const restoredTrack: Track = {
+        id,
+        title: state.currentTitle || 'Şu anda çalıyor',
+        artist: state.currentArtist || 'YouTube Music',
+        album: state.currentAlbum || '',
+        albumId: 'native-session-' + id,
+        durationSec: Math.max(0, Math.round((state.durationMs || 0) / 1000)),
+        coverUrl: state.currentArtworkUrl || `${import.meta.env.BASE_URL}zuno-icon.svg`,
+        category: 'songs',
+        accentColor: DEFAULT_SETTINGS.accentColor,
+        ambientColor: '#11151e',
+        bpm: 0,
+        rootNoteHz: 0,
+        fileSizeMb: 0,
+        provider: 'youtube-music',
+        providerTrackId,
+        audioUrl: 'native://active-session',
+        downloadable: false,
+      };
+
+      setYoutubeMusicTracks((previous) => previous.some((track) => track.id === id)
+        ? previous
+        : mergeCatalogItems([restoredTrack], previous));
+      setActiveTrackId(id);
+      setCurrentTimeSec(Math.max(0, Math.floor((state.positionMs || 0) / 1000)));
+      setNativePlaybackActive(true);
+      setIsPlaying(Boolean(state.isPlaying || state.playWhenReady));
+      nativePlaybackStartedAtRef.current = Date.now();
+    }).catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Import a recognised track from the native ZUNO Android app.
   const handleZunoImportUrl = useCallback((rawUrl: string) => {
