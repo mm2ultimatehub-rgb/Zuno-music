@@ -325,12 +325,13 @@ async function getPlaybackClient(): Promise<Innertube> {
   installYouTubePlayerInterpreter();
   if (!playbackClientPromise) {
     const pending = (async () => {
-      const playbackClientType = Capacitor.getPlatform() === 'android'
-        ? ClientType.ANDROID
-        : ClientType.MUSIC;
+      // Use the YouTube Music client for audio extraction on Android too.
+      // The Android InnerTube client can return SABR-only streaming data with
+      // no direct URL/cipher; youtubei.js then throws "No valid URL to decipher".
+      // The Music client exposes the regular audio formats needed by Media3.
       const client = await Innertube.create({
         fetch: youtubeMusicFetch,
-        client_type: playbackClientType,
+        client_type: ClientType.MUSIC,
         lang: 'en',
         location: 'AZ',
         generate_session_locally: true,
