@@ -861,7 +861,7 @@ export default function App() {
 
         setActiveTrackId(track.id);
         setCurrentTimeSec(0);
-        setIsPlaying(true);
+        setIsPlaying(!isAndroidNativePlayback());
         setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
         showToast(`Şimdi çalıyor: ${track.title}`);
       } catch (error) {
@@ -872,13 +872,12 @@ export default function App() {
         setNativePlaybackActive(false);
         void zunoNativePlayback.stop().catch(() => undefined);
         const reason = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
-        if (isAndroidNativePlayback()) {
-          setSelectedYoutubeVideo(null);
-          showToast(`ZUNO Music içinde ses akışı başlatılamadı. Ana ZUNO otomatik açılmadı. ${reason}`);
-        } else {
-          setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
-          showToast(`Uygulama içi ses akışı açılamadı. Resmî YouTube oynatıcısı açılıyor. ${reason}`);
-        }
+        setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
+        showToast(
+          isAndroidNativePlayback()
+            ? `Doğrudan YouTube ses akışı çözümlenemedi. Resmî oynatıcı yedek olarak açılıyor. ${reason}`
+            : `Uygulama içi ses akışı açılamadı. Resmî YouTube oynatıcısı açılıyor. ${reason}`
+        );
       }
     },
     [allTracks, nativePlaybackActive, showToast, youtubeMusicTracks]
@@ -1160,13 +1159,12 @@ export default function App() {
             setActiveTrackId('');
             void zunoNativePlayback.stop().catch(() => undefined);
             if (failedTrack?.provider === 'youtube-music') {
-              if (isAndroidNativePlayback()) {
-                setSelectedYoutubeVideo(null);
-                showToast(`ZUNO Music içinde ses akışı başlatılamadı. Ana ZUNO otomatik açılmadı. ${state.errorMessage}`);
-              } else {
-                setSelectedYoutubeVideo(youtubeVideoFromTrack(failedTrack));
-                showToast(`Ses akışı başarısız oldu. Resmî YouTube oynatıcısı açılıyor. ${state.errorMessage}`);
-              }
+              setSelectedYoutubeVideo(youtubeVideoFromTrack(failedTrack));
+              showToast(
+                isAndroidNativePlayback()
+                  ? `Doğrudan ses akışı başarısız oldu. Resmî YouTube oynatıcısı yedek olarak açılıyor. ${state.errorMessage}`
+                  : `Ses akışı başarısız oldu. Resmî YouTube oynatıcısı açılıyor. ${state.errorMessage}`
+              );
             } else {
               showToast(`Yerel oynatma başarısız oldu: ${state.errorMessage}`);
             }
