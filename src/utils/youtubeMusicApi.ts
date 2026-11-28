@@ -144,7 +144,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const searchCache = new Map<string, { expiresAt: number; value: YouTubeMusicSearchResults }>();
 const inFlight = new Map<string, Promise<YouTubeMusicSearchResults>>();
 let clientPromise: Promise<Innertube> | null = null;
-let playbackClientPromise: Promise<Innertube> | null = null;
+const playbackClientPromises = new Map<ClientType, Promise<Innertube>>();
 let playerInterpreterInstalled = false;
 
 function installYouTubePlayerInterpreter(): void {
@@ -321,32 +321,27 @@ async function getMusicClient(): Promise<Innertube> {
  * Catalogue/search calls keep using the faster client above; only playback
  * pays the cost of loading the current player script.
  */
-async function getPlaybackClient(): Promise<Innertube> {
+async function getPlaybackClient(clientType: ClientType): Promise<Innertube> {
   installYouTubePlayerInterpreter();
-  if (!playbackClientPromise) {
-    const pending = (async () => {
-      // Use the YouTube Music client for audio extraction on Android too.
-      // The Android InnerTube client can return SABR-only streaming data with
-      // no direct URL/cipher; youtubei.js then throws "No valid URL to decipher".
-      // The Music client exposes the regular audio formats needed by Media3.
-      const client = await Innertube.create({
-        fetch: youtubeMusicFetch,
-        client_type: ClientType.MUSIC,
-        lang: 'en',
-        location: 'AZ',
-        generate_session_locally: true,
-        retrieve_innertube_config: false,
-        retrieve_player: true,
-      });
-      await refreshMusicClientMetadata(client);
-      return client;
-    })();
-    pending.catch(() => {
-      if (playbackClientPromise === pending) playbackClientPromise = null;
-    });
-    playbackClientPromise = pending;
-  }
-  return playbackClientPromise;
+  const cached = playbackClientPromises.get(clientType);
+  if (cached) return cached;
+
+  const pending = Innertube.create({
+    fetch: youtubeMusicFetch,
+    client_type: clientType,
+    lang: 'en',
+    location: 'AZ',
+    generate_session_locally: true,
+    retrieve_innertube_config: false,
+    retrieve_player: true,
+  });
+  playbackClientPromises.set(clientType, pending);
+  pending.catch(() => {
+    if (playbackClientPromises.get(clientType) === pending) {
+      playbackClientPromises.delete(clientType);
+    }
+  });
+  return pending;
 }
 
 /**
@@ -364,39 +359,57 @@ export async function resolveYouTubeMusicAudio(videoId: string): Promise<{
     throw new YouTubeMusicError('YouTube Music parça kimliği geçersiz.');
   }
 
-  try {
-    const client = await getPlaybackClient();
-    const format = await client.getStreamingData(videoId, {
-      type: 'audio',
-      quality: 'best',
-    });
-    const rawUrl = format.url || await format.decipher(client.session.player);
-    if (!rawUrl) {
-      throw new YouTubeMusicError('YouTube Music bu parça için ses akışı vermedi.');
-    }
+  // Prefer YouTube's Android playback clients. WEB_REMIX (ClientType.MUSIC)
+  // is useful for catalogue/search but is not a dependable media-playback
+  // client. YouTube can also change playback availability per client, so
+  // attempt a small direct-URL fallback ladder.
+  const playbackClients = [
+    ClientType.ANDROID_MUSIC,
+    ClientType.ANDROID_VR,
+    ClientType.ANDROID,
+  ];
+  const failures: string[] = [];
 
-    const streamUrl = new URL(rawUrl);
-    if (streamUrl.protocol !== 'https:' || !streamUrl.hostname.endsWith('.googlevideo.com')) {
-      throw new YouTubeMusicError('YouTube Music güvenli bir ses akışı döndürmedi.');
-    }
+  for (const clientType of playbackClients) {
+    try {
+      const client = await getPlaybackClient(clientType);
+      const format = await client.getStreamingData(videoId, {
+        type: 'audio',
+        quality: 'best',
+      });
 
-    if (!format.has_audio) {
-      throw new YouTubeMusicError('YouTube Music seçilen biçimde ses bulunamadı.');
-    }
+      if (!format.has_audio) {
+        throw new YouTubeMusicError('Seçilen biçimde ses bulunamadı.');
+      }
 
-    return {
-      url: streamUrl.toString(),
-      mimeType: format.mime_type || 'audio/mp4',
-      bitrate: Number(format.bitrate) || 0,
-      userAgent: client.session.context.client.userAgent,
-    };
-  } catch (error) {
-    if (error instanceof YouTubeMusicError) throw error;
-    const reason = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
-    throw new YouTubeMusicError(
-      'YouTube Music ses akışı çözülemedi: ' + reason
-    );
+      const rawUrl = format.url || await format.decipher(client.session.player);
+      if (!rawUrl) {
+        throw new YouTubeMusicError('Doğrudan ses URL’si alınamadı.');
+      }
+
+      const streamUrl = new URL(rawUrl);
+      if (streamUrl.protocol !== 'https:' || !streamUrl.hostname.endsWith('.googlevideo.com')) {
+        throw new YouTubeMusicError('Güvenli bir Google Video ses akışı döndürülmedi.');
+      }
+
+      const userAgent = client.session.context.client.userAgent
+        || 'com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip';
+
+      return {
+        url: streamUrl.toString(),
+        mimeType: format.mime_type || 'audio/mp4',
+        bitrate: Number(format.bitrate) || 0,
+        userAgent,
+      };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
+      failures.push(`${clientType}: ${reason}`);
+    }
   }
+
+  throw new YouTubeMusicError(
+    'YouTube Music ses akışı hiçbir Android istemcisinden çözülemedi. ' + failures.join(' | ')
+  );
 }
 
 function itemText(value: unknown): string {
