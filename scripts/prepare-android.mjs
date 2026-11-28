@@ -45,7 +45,7 @@ function locateBlock(source, pattern, startAt = 0) {
   return null;
 }
 
-// AGP 9.5.1 provides Kotlin support directly, so no standalone Kotlin plugin
+// AGP 9.6.0 provides Kotlin 2.4 built-in support directly, so no standalone Kotlin plugin
 // or separately pinned Kotlin Gradle plugin is needed.
 const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
@@ -53,7 +53,7 @@ let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
 // app and required by the pinned QuickJS Android artifact.
 rootGradle = rootGradle.replace(
   /com\.android\.tools\.build:gradle:[0-9.]+/,
-  'com.android.tools.build:gradle:9.5.1',
+  'com.android.tools.build:gradle:9.6.0',
 );
 rootGradle = rootGradle.replace(
   /^\s*classpath ['"]org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^'"]+['"]\s*\r?\n/gm,
@@ -65,7 +65,7 @@ const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrappe
 let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
 wrapperProperties = wrapperProperties.replace(
   /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/,
-  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip',
+  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.8.2-bin.zip',
 );
 fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
 
