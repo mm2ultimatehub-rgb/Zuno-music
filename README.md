@@ -32,24 +32,25 @@ Yeni kararlı sürüm GitHub Releases'e yayımlandığında sayfadaki sürüm nu
 - Cihazdan ses dosyası içe aktarma, yerel kütüphane ve gerçek ses oynatma
 - Audius canlı kataloğunda arama ve desteklenen parçaları akış olarak oynatma
 - noFAYZ/zuno projesindeki YouTube Music katalog yaklaşımını uyarlayan gerçek şarkı/albüm/sanatçı araması; kapak ve sanatçı bilgileri YouTube Music'ten alınır
-- Şarkılar, YouTube'un resmî gömülü oynatıcısında ZUNO mini oynatıcı ve önceki/sonraki kuyruk kontrolleriyle açılır
+- Android'de YouTube Music parçaları uygulamanın yerel Kotlin/QuickJS çözümleyicisiyle hazırlanır ve ZUNO Music'in kendi Media3 oynatıcısında çalar; ana ZUNO uygulamasına otomatik geçiş yapılmaz
+- Web ve masaüstünde uyumlu olduğu durumlarda resmî YouTube gömülü oynatıcısı yedek oynatma yolu olarak kalır
 - Gerçek kaynak verisi olmayan parçalar/sözler/indirmeler sahteymiş gibi gösterilmez
 - Desteklenen tarayıcı/WebView ortamlarında Media Session sistem oynatma bilgileri ve medya tuşları
 - ZUNO hesabı, favoriler, çalma listeleri, ayarlar ve arama geçmişi için Supabase eşitlemesi
 - GitHub Releases üzerinden gerçek sürüm denetimi ve [otomatik çoklu platform indirme sayfası](https://mm2ultimatehub-rgb.github.io/Zuno-music/download.html)
 - Telefon, tablet ve masaüstü ekranlarına uyumlu arayüz
 
-Yerel ses dosyaları ve çevrimdışı indirmeler cihazda tutulur; otomatik olarak buluta yüklenmez. YouTube Music katalog araması herkese açık katalog metadatasını yükler; Google hesabının kişisel beğenileri ve özel çalma listeleri henüz bu ilk entegrasyona dahil değildir. YouTube Music parçaları YouTube'un resmî oynatıcısında açılır; YouTube sesini ayıklama veya bu içerikleri MP3 olarak indirme özelliği sunulmaz.
+Yerel ses dosyaları ve çevrimdışı indirmeler cihazda tutulur; otomatik olarak buluta yüklenmez. YouTube Music katalog araması herkese açık katalog metadatasını yükler; Google hesabının kişisel beğenileri ve özel çalma listeleri henüz bu ilk entegrasyona dahil değildir. Android oynatma akışı geçici bir URL üzerinden uygulamanın Media3 motorunda yürür; bu URL kalıcı katalog verisi olarak saklanmaz ve YouTube parçaları çevrimdışı MP3 dosyası olarak kaydedilmez.
 
-## YouTube Music katalog bağlantısı
+## YouTube Music bağlantısı ve oynatma
 
-YouTube Music araması, noFAYZ/zuno açık kaynak projesinde kullanılan `youtubei.js` yaklaşımı uyarlanarak sağlanır. Genel şarkı, albüm ve sanatçı araması için Google Cloud API anahtarı gerekmez. Android'de Capacitor yerel HTTP taşıması, masaüstünde yalnızca YouTube Music HTTPS ana bilgisayarlarına izin veren Tauri/Rust proxy'si kullanılır.
+Genel şarkı, albüm ve sanatçı araması noFAYZ/zuno projesindeki `youtubei.js` yaklaşımından uyarlanmıştır; Google Cloud API anahtarı gerekmez. Android'de ses akışı, ana ZUNO uygulamasında da kullanılan ArchiveTune kökenli yerel `YoutubeiResolver` (QuickJS + OkHttp) ile çözülür. Bulunan geçici ses URL'si, istek başlıklarıyla birlikte ZUNO Music'in kendi AndroidX Media3 foreground servisine aktarılır. Ekran kapandığında ve uygulama arka plana geçtiğinde oynatmayı Media3 yönetir. Web ve masaüstü davranışı Android'den ayrıdır ve kendi oynatma/geri dönüş yolunu kullanır.
 
-Kişisel YouTube Music kitaplığını, beğenileri veya sana özel çalma listelerini eşitlemek farklı bir özelliktir ve Google hesabı bağlantısı gerektirir. Bu özellik genel katalog aramasından ayrı tutulur. Oynatma YouTube'un resmî gömülü oynatıcısında yapılır; reklamlar ve oynatma kontrolleri YouTube tarafından yönetilir.
+Kişisel YouTube Music kitaplığını, beğenileri veya sana özel çalma listelerini eşitlemek farklı bir özelliktir ve Google hesabı bağlantısı gerektirir. Genel katalog araması kişisel hesap verilerinden ayrı tutulur.
 
 ## Üçüncü taraf kaynak bildirimi
 
-YouTube Music katalog entegrasyonu, [noFAYZ/zuno](https://github.com/noFAYZ/zuno) projesinin açık kaynak yaklaşımından uyarlanmıştır. Kaynak proje Apache License 2.0 ile lisanslıdır; lisans kopyası [licenses/noFAYZ-zuno-APACHE-2.0.txt](licenses/noFAYZ-zuno-APACHE-2.0.txt) dosyasındadır. Uyarlama ve lisans kapsamı için [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyasına bak.
+Katalog entegrasyonu [noFAYZ/zuno](https://github.com/noFAYZ/zuno) projesinin Apache License 2.0 kapsamındaki yaklaşımından uyarlanmıştır. Android ses çözümleme modülü ise [ArchiveTune](https://github.com/rukamori/ArchiveTune) kökenli [ZUNO-Obfuscator](https://github.com/mm2ultimatehub-rgb/ZUNO-Obfuscator) kaynak kodunu kullanır ve GPL-3.0-only kapsamındadır. Bu nedenle birleştirilmiş proje GPL-3.0-only lisansı altında sunulur; ayrıntılar için [LICENSE](LICENSE) ve [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyalarına bak.
 
 ## Geliştirme
 
