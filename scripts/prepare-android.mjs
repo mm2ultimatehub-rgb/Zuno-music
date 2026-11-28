@@ -604,7 +604,11 @@ public final class ZunoPlaybackPlugin extends Plugin {
                 call.reject("Native YouTube audio resolution failed: " + cause.getMessage(), exception);
                 return;
             }
-            call.resolve(new JSObject(result.toString()));
+            try {
+                call.resolve(new JSObject(result.toString()));
+            } catch (org.json.JSONException jsonError) {
+                call.reject("Could not convert the resolved audio stream to JSON.", jsonError);
+            }
         });
     }
 
