@@ -2,6 +2,7 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { invoke } from '@tauri-apps/api/core';
 import { ClientType, Innertube, Platform, YTNodes } from 'youtubei.js';
 import type { Album, Artist, Track } from '../types/music';
+import { isAndroidNativePlayback, zunoNativePlayback } from './nativePlayback';
 
 export interface YouTubeMusicSearchResults {
   tracks: Track[];
@@ -354,9 +355,16 @@ export async function resolveYouTubeMusicAudio(videoId: string): Promise<{
   mimeType: string;
   bitrate: number;
   userAgent: string;
+  requestHeaders?: Record<string, string>;
 }> {
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
     throw new YouTubeMusicError('YouTube Music parça kimliği geçersiz.');
+  }
+
+  // Android uses the native ArchiveTune/ZUNO resolver and then passes the
+  // resolved GoogleVideo URL directly to this app's own Media3 service.
+  if (isAndroidNativePlayback()) {
+    return zunoNativePlayback.resolveAudio({ videoId });
   }
 
   // Prefer YouTube's Android playback clients. WEB_REMIX (ClientType.MUSIC)
@@ -400,6 +408,7 @@ export async function resolveYouTubeMusicAudio(videoId: string): Promise<{
         mimeType: format.mime_type || 'audio/mp4',
         bitrate: Number(format.bitrate) || 0,
         userAgent,
+        requestHeaders: {},
       };
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
