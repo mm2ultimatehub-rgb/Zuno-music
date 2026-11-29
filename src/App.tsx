@@ -1857,7 +1857,15 @@ export default function App() {
                 onClearHistory={() => setSearchHistory([])}
                 activeTrackId={activeTrack.id}
                 onPlayTrack={handlePlayTrack}
-                onOpenAlbum={(album) => setSelectedAlbum(album)}
+                onOpenAlbum={(album) => {
+                  if (album.playlistId) {
+                    setSelectedAlbum(null);
+                    setSelectedYoutubeVideo(youtubeVideoFromAlbum(album));
+                    setIsPlaying(false);
+                  } else {
+                    setSelectedAlbum(album);
+                  }
+                }}
                 onAddToQueue={(track) => {
                   if (track.provider === 'youtube-music') {
                     setYoutubeMusicQueue((previous) => (
@@ -1897,7 +1905,15 @@ export default function App() {
                 recentTrackIds={recentIds}
                 activeTrackId={activeTrack.id}
                 onPlayTrack={handlePlayTrack}
-                onOpenAlbum={(album) => setSelectedAlbum(album)}
+                onOpenAlbum={(album) => {
+                  if (album.playlistId) {
+                    setSelectedAlbum(null);
+                    setSelectedYoutubeVideo(youtubeVideoFromAlbum(album));
+                    setIsPlaying(false);
+                  } else {
+                    setSelectedAlbum(album);
+                  }
+                }}
                 onToggleFavorite={handleToggleFavorite}
                 onCreatePlaylist={(name, description) => {
                   const newPl: Playlist = {
