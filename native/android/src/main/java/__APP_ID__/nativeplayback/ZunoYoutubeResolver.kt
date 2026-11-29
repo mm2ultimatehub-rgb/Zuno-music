@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiAudioQuality
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiNetworkConfiguration
@@ -92,12 +93,15 @@ object ZunoYoutubeResolver {
                 ) {
                     throw IllegalStateException("YouTube güvenli bir ses akışı döndürmedi.")
                 }
+                if (!stream.mimeType.substringBefore(';').trim().lowercase().startsWith("audio/")) {
+                    throw IllegalStateException("YouTube ses yerine desteklenmeyen bir biçim döndürdü.")
+                }
 
                 val headers = JSONObject()
                 stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
                 val result = JSONObject()
                     .put("url", stream.url)
-                    .put("mimeType", stream.mimeType)
+                    .put("mimeType", stream.mimeType.substringBefore(';').trim().lowercase())
                     .put("bitrate", stream.bitrate)
                     .put("userAgent", USER_AGENT)
                     .put("requestHeaders", headers)
@@ -115,6 +119,57 @@ object ZunoYoutubeResolver {
                     callback.onResolved(null, message)
                 }
             }
+        }
+    }
+
+    /**
+     * Resolve a fresh audio URL synchronously for Media3's downloader factory.
+     * DownloadManager may recreate a downloader after process death, by which
+     * time the previously persisted YouTube URL may have expired.
+     */
+    @JvmStatic
+    fun resolveBlocking(context: Context, videoId: String): JSONObject {
+        val normalizedId = videoId.trim()
+        require(normalizedId.matches(Regex("^[A-Za-z0-9_-]{11}$"))) {
+            "YouTube Music video ID geçersiz."
+        }
+
+        return runBlocking(Dispatchers.IO) {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+            val stream = getResolver(context).resolve(
+                request = YoutubeiStreamRequest(
+                    mediaId = normalizedId,
+                    quality = YoutubeiAudioQuality.HIGHEST,
+                    networkMetered = connectivity?.isActiveNetworkMetered ?: false,
+                    authFingerprint = "zuno-anonymous",
+                    language = "tr",
+                    location = "AZ",
+                    timezone = ZoneId.systemDefault().id,
+                ),
+                priority = YoutubeiResolutionPriority.FOREGROUND,
+            )
+
+            val uri = Uri.parse(stream.url)
+            val host = uri.host?.lowercase().orEmpty()
+            if (uri.scheme != "https" ||
+                (host != "googlevideo.com" && !host.endsWith(".googlevideo.com"))
+            ) {
+                throw IllegalStateException("YouTube güvenli bir ses akışı döndürmedi.")
+            }
+            if (!stream.mimeType.lowercase().startsWith("audio/")) {
+                throw IllegalStateException("YouTube ses yerine desteklenmeyen bir biçim döndürdü.")
+            }
+
+            val headers = JSONObject()
+            stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
+            JSONObject()
+                .put("url", stream.url)
+                .put("mimeType", stream.mimeType.substringBefore(';').trim().lowercase())
+                .put("bitrate", stream.bitrate)
+                .put("userAgent", USER_AGENT)
+                .put("requestHeaders", headers)
+                .put("expiresAtMs", stream.expiresAtMs)
+                .put("contentLength", stream.contentLength)
         }
     }
 }

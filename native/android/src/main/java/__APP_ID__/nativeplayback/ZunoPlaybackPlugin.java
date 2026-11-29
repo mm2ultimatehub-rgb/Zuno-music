@@ -79,15 +79,26 @@ public final class ZunoPlaybackPlugin extends Plugin {
         String url = stream.optString("url", "").trim();
         Uri uri = Uri.parse(url);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        String provider = track.optString("provider");
+        String videoId = track.optString("providerTrackId", "").trim();
+        boolean googleVideoHost =
+            host.equals("googlevideo.com") || host.endsWith(".googlevideo.com");
+        String mimeType = stream.optString("mimeType", "").toLowerCase(java.util.Locale.ROOT);
+        boolean authorizedYoutubeAudio =
+            "youtube-music".equals(provider) &&
+            videoId.matches("[A-Za-z0-9_-]{11}") &&
+            id.equals("youtube-music-" + videoId) &&
+            googleVideoHost &&
+            mimeType.startsWith("audio/");
         boolean authorizedAudiusDownload =
-            "audius".equals(track.optString("provider")) &&
+            "audius".equals(provider) &&
             track.optBoolean("downloadable", false) &&
             (host.equals("api.audius.co") || host.equals("discoveryprovider.audius.co"));
         if (!id.matches("[A-Za-z0-9._:-]{1,180}") ||
-            !authorizedAudiusDownload ||
+            !(authorizedYoutubeAudio || authorizedAudiusDownload) ||
             !"https".equalsIgnoreCase(uri.getScheme())) {
             throw new IllegalArgumentException(
-                "Only tracks explicitly marked downloadable by Audius can be saved offline."
+                "Only validated YouTube audio streams and provider-authorized Audius tracks can be saved offline."
             );
         }
 
