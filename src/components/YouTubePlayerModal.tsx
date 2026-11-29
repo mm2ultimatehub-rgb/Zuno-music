@@ -8,11 +8,12 @@ interface YouTubePlayerModalProps {
   onStop: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
+  onPlaybackStateChange?: (playing: boolean) => void;
 }
 
 const YOUTUBE_ORIGIN = 'https://www.youtube.com';
 
-export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, onStop, onPrevious, onNext }) => {
+export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, onStop, onPrevious, onNext, onPlaybackStateChange }) => {
   const tr = useTranslation();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [expanded, setExpanded] = useState(true);
@@ -60,13 +61,16 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
 
     window.addEventListener('message', handlePlayerMessage);
     return () => window.removeEventListener('message', handlePlayerMessage);
-  }, [video?.videoId]);
+  }, [video?.videoId, video?.playlistId, onPlaybackStateChange]);
 
-  if (!video) return null;
+  if (!video || (!video.videoId && !video.playlistId)) return null;
 
-  const embedUrl = YOUTUBE_ORIGIN + '/embed/'
-    + encodeURIComponent(video.videoId)
-    + '?autoplay=1&playsinline=1&controls=1&rel=0&enablejsapi=1&origin='
+  const embedPath = video.playlistId
+    ? '/embed/videoseries?list=' + encodeURIComponent(video.playlistId)
+    : '/embed/' + encodeURIComponent(video.videoId);
+  const embedUrl = YOUTUBE_ORIGIN + embedPath
+    + (embedPath.includes('?') ? '&' : '?')
+    + 'autoplay=1&playsinline=1&controls=1&rel=0&enablejsapi=1&origin='
     + encodeURIComponent(window.location.origin);
 
   const togglePlayback = () => {
@@ -76,47 +80,29 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
 
   return (
     <>
-      {!expanded && (
-        <div className="pointer-events-none fixed inset-x-0 z-[48] flex justify-center px-3" style={{ top: 'max(env(safe-area-inset-top), 9px)' }}>
-          <div className="pointer-events-auto flex h-[58px] w-full max-w-[370px] items-center gap-2 overflow-hidden rounded-full border border-white/[0.14] bg-[#080a0f]/95 px-2.5 text-white shadow-[0_12px_38px_rgba(0,0,0,0.5)] backdrop-blur-2xl">
-            <button type="button" onClick={() => setExpanded(true)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-label={tr("YouTube oynatıcısını büyüt")}>
-              <img src={video.thumbnailUrl} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12px] font-semibold">{video.title}</span>
-                <span className="mt-1 block truncate text-[10px] text-white/55">{video.channelTitle} · YouTube</span>
-              </span>
-              <Youtube className="h-4 w-4 shrink-0 text-red-500" />
-            </button>
-            {onPrevious && (
-              <button type="button" onClick={onPrevious} aria-label={tr("Önceki parça")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10">
-                <SkipBack className="h-4 w-4" />
-              </button>
-            )}
-            <button type="button" onClick={togglePlayback} aria-label={isPlaying ? tr("YouTube duraklat") : tr("YouTube oynat")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10">
-              {isPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
-            </button>
-            {onNext && (
-              <button type="button" onClick={onNext} aria-label={tr("Sonraki parça")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10">
-                <SkipForward className="h-4 w-4" />
-              </button>
-            )}
-            <button type="button" onClick={onStop} aria-label={tr("YouTube oynatmayı kapat")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
+
 
       <div className={expanded
         ? 'fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/85 p-3 backdrop-blur-xl sm:p-6'
-        : 'pointer-events-auto fixed bottom-24 right-3 z-[45] w-40 overflow-hidden rounded-xl border border-white/15 bg-black shadow-2xl sm:bottom-5 sm:right-5 sm:w-52'}
+        : 'pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+98px)] right-3 z-[45] w-[236px] overflow-hidden rounded-2xl border border-white/15 bg-[#080a0f] text-white shadow-2xl'}
         role={expanded ? 'dialog' : undefined}
         aria-modal={expanded ? true : undefined}
         aria-label={expanded ? tr("YouTube oynatıcı") : tr("Küçük YouTube oynatıcısı")}
       >
         <div className={expanded
           ? 'w-full max-w-3xl overflow-hidden rounded-3xl border border-white/10 bg-[#0d1119] text-white shadow-2xl'
-          : 'aspect-video w-full overflow-hidden bg-black'}>
+          : 'w-full overflow-hidden bg-black'}>
+          {!expanded && (
+            <div className="flex h-10 items-center justify-between gap-2 border-b border-white/10 px-2.5">
+              <span className="min-w-0 flex-1 truncate text-[11px] font-semibold">{video.title}</span>
+              <button type="button" onClick={() => setExpanded(true)} aria-label={tr("YouTube oynatıcısını büyüt")} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10">
+                <Maximize2 className="h-3.5 w-3.5" />
+              </button>
+              <button type="button" onClick={onStop} aria-label={tr("YouTube oynatmayı kapat")} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           {expanded && (
             <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-2.5">
@@ -136,19 +122,19 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
               </div>
             </div>
           )}
-          <div className="aspect-video w-full bg-black">
+          <div className={expanded ? 'aspect-video min-h-[200px] w-full bg-black' : 'h-[200px] w-full bg-black'}>
             <iframe
               ref={iframeRef}
-              key={video.videoId}
+              key={video.playlistId || video.videoId}
               src={embedUrl}
               title={video.title}
-              className="h-full w-full"
+              className="h-full min-h-[200px] w-full"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               allowFullScreen={expanded}
               referrerPolicy="strict-origin-when-cross-origin"
               onLoad={() => {
                 iframeRef.current?.contentWindow?.postMessage(
-                  JSON.stringify({ event: 'listening', id: video.videoId }),
+                  JSON.stringify({ event: 'listening', id: video.playlistId || video.videoId }),
                   YOUTUBE_ORIGIN
                 );
                 iframeRef.current?.contentWindow?.postMessage(
