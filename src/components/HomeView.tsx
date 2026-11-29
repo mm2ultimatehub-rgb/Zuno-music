@@ -2,18 +2,20 @@ import React from 'react';
 import { useTranslation } from '../utils/i18n';
 import { ArtworkImage } from './ArtworkImage';
 import { ChevronRight, Pause, Play, Sparkles } from 'lucide-react';
-import type { Album, Track } from '../types/music';
+import type { Album, Artist, Track } from '../types/music';
 import { formatDuration } from '../utils/zunoLogic';
 
 interface HomeViewProps {
   tracks: Track[];
   albums: Album[];
+  artists?: Artist[];
   recentTrackIds: string[];
   activeTrack: Track;
   isPlaying: boolean;
   onPlayTrack: (track: Track, contextIds?: string[]) => void;
   onOpenAlbum: (album: Album) => void;
   onOpenDiscover: () => void;
+  onSearchCatalog?: (query: string) => void;
   accentColor: string;
   darkMode: boolean;
   catalogLoading?: boolean;
@@ -24,12 +26,14 @@ interface HomeViewProps {
 export const HomeView: React.FC<HomeViewProps> = ({
   tracks,
   albums,
+  artists = [],
   recentTrackIds,
   activeTrack,
   isPlaying,
   onPlayTrack,
   onOpenAlbum,
   onOpenDiscover,
+  onSearchCatalog,
   accentColor,
   darkMode,
   catalogLoading = false,
@@ -213,6 +217,92 @@ export const HomeView: React.FC<HomeViewProps> = ({
           recentTracks.map((t) => t.id)
         )}
 
+      {/* Real YouTube Music album results, not one-card-per-song placeholders. */}
+      {albums.length > 0 && (
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] opacity-50">Gerçek albüm kataloğu</p>
+              <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Albümler ve yeni çıkanlar')}</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenDiscover}
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-medium opacity-70 hover:opacity-100"
+            >
+              <span>{tr('Tümü')}</span><ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="flex gap-3.5 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory">
+            {albums.slice(0, 16).map((album) => (
+              <button
+                key={album.id}
+                type="button"
+                onClick={() => {
+                  if (album.trackIds.length > 0) onOpenAlbum(album);
+                  else onSearchCatalog?.(album.title + ' ' + album.artist);
+                }}
+                className={`group snap-start flex w-[156px] sm:w-[176px] shrink-0 flex-col rounded-2xl border p-2.5 text-left transition-all active:scale-[0.98] ${surfaceCls}`}
+              >
+                <div className="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-slate-900">
+                  <ArtworkImage
+                    src={album.coverUrl}
+                    alt={album.title + ' albüm kapağı'}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                  <span className="absolute bottom-2 right-2 rounded-full bg-black/65 px-2 py-1 text-[9px] font-semibold text-white backdrop-blur">
+                    {album.year || tr('Albüm')}
+                  </span>
+                </div>
+                <span className="truncate text-sm font-semibold">{album.title}</span>
+                <span className="mt-0.5 truncate text-xs opacity-65">{album.artist}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Artist shelf from the live music catalog. */}
+      {artists.length > 0 && (
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] opacity-50">Sanatçı keşfi</p>
+              <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Sanatçılar')}</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenDiscover}
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-medium opacity-70 hover:opacity-100"
+            >
+              <span>{tr('Tümü')}</span><ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory">
+            {artists.slice(0, 18).map((artist) => (
+              <button
+                key={artist.id}
+                type="button"
+                onClick={() => onSearchCatalog?.(artist.name)}
+                className="group flex w-[112px] shrink-0 snap-start flex-col items-center gap-2 text-center"
+              >
+                <div className="h-[100px] w-[100px] overflow-hidden rounded-full border border-white/10 bg-slate-900 shadow-lg transition-transform duration-300 group-hover:scale-[1.04]">
+                  <ArtworkImage
+                    src={artist.coverUrl}
+                    alt={artist.name}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <span className="w-full truncate text-sm font-semibold">{artist.name}</span>
+                <span className="w-full truncate text-[10px] opacity-55">{artist.genre}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Keep the separate shelves from the live YouTube Music home feed. */}
       {catalogSections.length > 0 ? (
         catalogSections.map((section) => {
@@ -244,33 +334,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button type="button" onClick={onOpenDiscover} className="mt-4 rounded-full px-4 py-2 text-sm font-semibold" style={{ backgroundColor: accentColor, color: '#0b0e16' }}>
             {tr('Müzik keşfet')}
           </button>
-        </section>
-      )}
-
-      {/* Only show real album groups returned with catalogue metadata. */}
-      {albums.length > 0 && (
-        <section className="space-y-3.5">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Albüm koleksiyonu')}</h2>
-          </div>
-          <div className="flex gap-3.5 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory">
-            {albums.map((album) => (
-              <button
-                key={album.id}
-                type="button"
-                onClick={() => onOpenAlbum(album)}
-                className={`group snap-start flex w-[156px] sm:w-[176px] shrink-0 flex-col rounded-2xl border p-2.5 text-left transition-all active:scale-[0.98] ${surfaceCls}`}
-              >
-                <div className="mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-slate-900">
-                  <ArtworkImage src={album.coverUrl} alt={`${album.title} albümü`} referrerPolicy="no-referrer" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
-                </div>
-                <span className="truncate text-sm font-semibold">{album.title}</span>
-                <span className="mt-0.5 truncate text-xs opacity-65">
-                  {album.artist}{album.year ? ` · ${album.year}` : ''}
-                </span>
-              </button>
-            ))}
-          </div>
         </section>
       )}
 
