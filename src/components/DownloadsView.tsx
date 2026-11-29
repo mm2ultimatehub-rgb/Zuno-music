@@ -20,7 +20,7 @@ interface DownloadsViewProps {
 const STATUS_LABELS: Record<DownloadStatus, string> = {
   downloading: 'İndiriliyor',
   queued: 'Bekliyor',
-  paused: 'Baştan başlatılabilir',
+  paused: 'Duraklatıldı',
   completed: 'Tamamlandı',
   error: 'Hata oluştu',
 };

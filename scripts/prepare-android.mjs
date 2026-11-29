@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const appGradlePath = path.resolve('android/app/build.gradle');
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
@@ -39,13 +40,29 @@ rootGradle = rootGradle.replace(
   /com\.android\.tools\.build:gradle:[0-9.]+/,
   'com.android.tools.build:gradle:9.5.1',
 );
+
+const rootBuildscript = locateBlock(rootGradle, /buildscript\s*\{/);
+const rootBuildscriptDependencies = rootBuildscript
+  ? locateBlock(rootGradle, /dependencies\s*\{/, rootBuildscript.open + 1)
+  : null;
+if (!rootBuildscriptDependencies) {
+  throw new Error('Could not find the root Gradle buildscript dependencies for built-in Kotlin.');
+}
+if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
+  rootGradle = rootGradle.slice(0, rootBuildscriptDependencies.close)
+    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\n"
+    + rootGradle.slice(rootBuildscriptDependencies.close);
+}
+
+// AGP 9.5 provides built-in Kotlin support; no external Kotlin plugin is applied.
+
 fs.writeFileSync(rootGradlePath, rootGradle);
 
 const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrapper.properties');
 let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
 wrapperProperties = wrapperProperties.replace(
   /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/,
-  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip',
+  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.7.0-bin.zip',
 );
 fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
 
@@ -56,6 +73,18 @@ variables = variables.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
 fs.writeFileSync(variablesPath, variables);
 
 let gradle = fs.readFileSync(appGradlePath, 'utf8');
+
+const compileSdkAssignment = /compileSdk\s*=\s*rootProject\.ext\.compileSdkVersion/;
+if (compileSdkAssignment.test(gradle)) {
+  gradle = gradle.replace(compileSdkAssignment, 'compileSdk = 37');
+} else if (!/compileSdk\s*=\s*37/.test(gradle)) {
+  const androidConfigForSdk = locateBlock(gradle, /android\s*\{/);
+  if (!androidConfigForSdk) throw new Error('Could not locate Android configuration to set compileSdk 37.');
+  gradle = gradle.slice(0, androidConfigForSdk.open + 1)
+    + "\n    compileSdk = 37\n"
+    + gradle.slice(androidConfigForSdk.open + 1);
+}
+
 if (!gradle.includes("sourceCompatibility JavaVersion.VERSION_21")) {
   const androidConfig = locateBlock(gradle, /android\s*\{/);
   if (!androidConfig) throw new Error('Could not locate Android app configuration for Kotlin.');
@@ -113,6 +142,89 @@ gradle = gradle.replace(
   /getDefaultProguardFile\(\s*['"]proguard-android\.txt['"]\s*\)/g,
   "getDefaultProguardFile('proguard-android-optimize.txt')",
 );
+
+
+// Kotlin compilation is supplied by AGP 9 built-in Kotlin support.
+
+const resolverCommit = 'f5fd8ee448b139cfa7bfe64f045ba2ac17369a08';
+const resolverSourceDirectory = path.resolve('android/.zuno-obfuscator-source');
+const resolverModuleDirectory = path.resolve('android/zuno-obfuscator');
+fs.rmSync(resolverSourceDirectory, { recursive: true, force: true });
+fs.rmSync(resolverModuleDirectory, { recursive: true, force: true });
+execFileSync('git', [
+  'clone', '--quiet', '--no-checkout', '--filter=blob:none',
+  'https://github.com/mm2ultimatehub-rgb/ZUNO-Obfuscator.git',
+  resolverSourceDirectory,
+], { stdio: 'inherit' });
+execFileSync('git', [
+  '-C', resolverSourceDirectory, 'fetch', '--quiet', '--depth=1', 'origin', resolverCommit,
+], { stdio: 'inherit' });
+execFileSync('git', [
+  '-C', resolverSourceDirectory, 'checkout', '--quiet', '--detach', resolverCommit,
+], { stdio: 'inherit' });
+
+fs.cpSync(
+  path.join(resolverSourceDirectory, 'src/main'),
+  path.join(resolverModuleDirectory, 'src/main'),
+  { recursive: true },
+);
+fs.copyFileSync(
+  path.join(resolverSourceDirectory, 'LICENSE'),
+  path.join(resolverModuleDirectory, 'LICENSE'),
+);
+fs.writeFileSync(path.join(resolverModuleDirectory, 'build.gradle'), `apply plugin: 'com.android.library'
+
+android {
+    namespace 'moe.rukamori.archivetune.morideobfuscator'
+    compileSdk = 37
+
+    defaultConfig {
+        minSdk = 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+// AGP 9 built-in Kotlin compiles Kotlin files from this additional source directory.
+android.sourceSets.named('main') {
+    kotlin.directories.add('src/main/kotlin')
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    api 'com.squareup.okhttp3:okhttp:5.5.1'
+    implementation 'io.github.dokar3:quickjs-kt:1.0.18'
+}
+`);
+
+const resolverDependenciesBlock = locateBlock(gradle, /\bdependencies\s*\{/);
+if (!resolverDependenciesBlock) {
+  throw new Error('Could not locate app dependencies for the native YouTube resolver.');
+}
+if (!gradle.includes("project(':zuno-obfuscator')")) {
+  gradle = gradle.slice(0, resolverDependenciesBlock.close)
+    + "\n    implementation project(':zuno-obfuscator')\n"
+    + gradle.slice(resolverDependenciesBlock.close);
+}
+
+const settingsCandidates = [
+  path.resolve('android/settings.gradle'),
+  path.resolve('android/settings.gradle.kts'),
+];
+const settingsPath = settingsCandidates.find((candidate) => fs.existsSync(candidate));
+if (!settingsPath) throw new Error('Could not locate Android settings.gradle for the native resolver module.');
+let settings = fs.readFileSync(settingsPath, 'utf8');
+if (!settings.includes('zuno-obfuscator')) {
+  if (settingsPath.endsWith('.kts')) {
+    settings += "\ninclude(\":zuno-obfuscator\")\nproject(\":zuno-obfuscator\").projectDir = file(\"zuno-obfuscator\")\n";
+  } else {
+    settings += "\ninclude ':zuno-obfuscator'\nproject(':zuno-obfuscator').projectDir = file('zuno-obfuscator')\n";
+  }
+  fs.writeFileSync(settingsPath, settings);
+}
 
 fs.writeFileSync(appGradlePath, gradle);
 
@@ -225,6 +337,17 @@ const nativeJavaTemplateFiles = [
   'ZunoDownloadService.java',
 ];
 for (const filename of nativeJavaTemplateFiles) {
+  const templatePath = path.join(nativeJavaTemplateDirectory, filename);
+  if (!fs.existsSync(templatePath)) {
+    throw new Error(`Native playback source is missing: ${templatePath}`);
+  }
+  const renderedSource = fs.readFileSync(templatePath, 'utf8')
+    .replaceAll('__APP_ID__', appId);
+  fs.writeFileSync(path.join(nativePackagePath, filename), renderedSource);
+}
+
+const nativeKotlinTemplateFiles = ['ZunoYoutubeResolver.kt'];
+for (const filename of nativeKotlinTemplateFiles) {
   const templatePath = path.join(nativeJavaTemplateDirectory, filename);
   if (!fs.existsSync(templatePath)) {
     throw new Error(`Native playback source is missing: ${templatePath}`);

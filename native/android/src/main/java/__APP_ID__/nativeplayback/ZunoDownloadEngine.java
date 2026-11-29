@@ -89,17 +89,17 @@ public final class ZunoDownloadEngine {
             if (track == null || resolved == null) {
                 throw new IOException("This queued download needs a fresh stream. Open ZUNO Music and retry it.");
             }
-            String videoId = track.optString("providerTrackId", "");
-            if (!videoId.matches("[A-Za-z0-9_-]{11}")) {
-                throw new IOException("Saved YouTube Music track ID is invalid.");
-            }
-
             String url = resolved.optString("url", "");
             Uri uri = Uri.parse(url);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
-            if (!"https".equalsIgnoreCase(uri.getScheme()) ||
-                !(host.equals("googlevideo.com") || host.endsWith(".googlevideo.com"))) {
-                throw new IOException("The saved audio URL is not a valid HTTPS GoogleVideo stream.");
+            boolean authorizedAudiusDownload =
+                "audius".equals(track.optString("provider")) &&
+                track.optBoolean("downloadable", false) &&
+                (host.equals("api.audius.co") || host.equals("discoveryprovider.audius.co"));
+            if (!authorizedAudiusDownload || !"https".equalsIgnoreCase(uri.getScheme())) {
+                throw new IOException(
+                    "Only provider-authorized Audius downloads can be resumed in the background."
+                );
             }
 
             Map<String, String> requestHeaders = new HashMap<>();
@@ -144,7 +144,7 @@ public final class ZunoDownloadEngine {
             return new DefaultDownloaderFactory(cacheFactory, DOWNLOAD_EXECUTOR)
                 .createDownloader(freshRequest);
         } catch (Exception error) {
-            throw new IllegalStateException("Could not prepare the YouTube Music offline download.", error);
+            throw new IllegalStateException("Could not prepare the provider-authorized offline download.", error);
         }
     }
 }

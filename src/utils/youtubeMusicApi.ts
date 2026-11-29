@@ -1,6 +1,6 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { invoke } from '@tauri-apps/api/core';
-import { ClientType, Innertube, YTNodes } from 'youtubei.js';
+import { ClientType, Innertube, Platform, YTNodes } from 'youtubei.js';
 import type { Album, Artist, Track } from '../types/music';
 
 export interface YouTubeMusicSearchResults {
@@ -200,6 +200,22 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const searchCache = new Map<string, { expiresAt: number; value: YouTubeMusicSearchResults }>();
 const inFlight = new Map<string, Promise<YouTubeMusicSearchResults>>();
 let clientPromise: Promise<Innertube> | null = null;
+const playbackClientPromises = new Map<ClientType, Promise<Innertube>>();
+
+export interface YouTubeMusicAudioStream {
+  url: string;
+  mimeType: string;
+  bitrate: number;
+  userAgent: string;
+  requestHeaders: Record<string, string>;
+  expiresAtMs: number;
+}
+
+const audioStreamCache = new Map<string, { value: YouTubeMusicAudioStream; cacheUntil: number }>();
+const audioStreamRequests = new Map<string, Promise<YouTubeMusicAudioStream>>();
+const AUDIO_STREAM_CACHE_MS = 60_000;
+const YOUTUBE_AUDIO_USER_AGENT =
+  "com.google.android.youtube/21.03.36 (Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip";
 
 export class YouTubeMusicError extends Error {
   constructor(message: string) {
@@ -358,6 +374,284 @@ async function getMusicClient(): Promise<Innertube> {
     clientPromise = pending;
   }
   return clientPromise;
+}
+
+/**
+ * A separate player-enabled client keeps catalog search lightweight while still
+ * allowing youtubei.js to decipher short-lived audio stream URLs when playback
+ * actually starts. Stream URLs are kept only in memory and refreshed frequently.
+ */
+/**
+ * A player interpreter is required by youtubei.js to decipher YouTube's
+ * short-lived signed audio URLs. It executes the public player script fetched
+ * by youtubei.js; no account cookies or private session data are collected.
+ */
+let playerInterpreterInstalled = false;
+
+function installYouTubePlayerInterpreter(): void {
+  if (playerInterpreterInstalled) return;
+  Platform.shim.eval = async (data) => new Function(data.output)();
+  playerInterpreterInstalled = true;
+}
+
+type PlaybackClientCandidate = {
+  clientType: ClientType;
+  label: string;
+};
+
+/**
+ * Use separate player sessions because YouTube may serve a different
+ * availability response per client. Android Music is intentionally excluded:
+ * it previously returned HTTP 400 / no playable audio for regular music videos.
+ */
+const PLAYBACK_CLIENTS: PlaybackClientCandidate[] = [
+  { clientType: ClientType.MUSIC, label: 'WEB_REMIX' },
+  { clientType: ClientType.VISIONOS, label: 'VISIONOS' },
+  { clientType: ClientType.ANDROID_VR, label: 'ANDROID_VR' },
+  { clientType: ClientType.WEB, label: 'WEB' },
+  { clientType: ClientType.MWEB, label: 'MWEB' },
+  { clientType: ClientType.WEB_CREATOR, label: 'WEB_CREATOR' },
+  { clientType: ClientType.ANDROID, label: 'ANDROID' },
+];
+
+const FAILED_CLIENT_COOLDOWN_MS = 60_000;
+const failedPlaybackClientsUntil = new Map<string, number>();
+let lastSuccessfulPlaybackClient: ClientType | null = null;
+
+async function getPlaybackClient(clientType: ClientType): Promise<Innertube> {
+  installYouTubePlayerInterpreter();
+  const cached = playbackClientPromises.get(clientType);
+  if (cached) return cached;
+
+  const pending = Innertube.create({
+    fetch: youtubeMusicFetch,
+    client_type: clientType,
+    lang: 'en',
+    location: 'AZ',
+    generate_session_locally: true,
+    retrieve_innertube_config: false,
+    retrieve_player: true,
+  });
+  playbackClientPromises.set(clientType, pending);
+  pending.catch(() => {
+    if (playbackClientPromises.get(clientType) === pending) {
+      playbackClientPromises.delete(clientType);
+    }
+  });
+  return pending;
+}
+
+function playbackFailureKey(videoId: string, clientType: ClientType): string {
+  return videoId + ':' + String(clientType);
+}
+
+function prunePlaybackFailureCache(now = Date.now()): void {
+  if (failedPlaybackClientsUntil.size <= 240) return;
+  for (const [key, until] of failedPlaybackClientsUntil) {
+    if (until <= now) failedPlaybackClientsUntil.delete(key);
+  }
+  while (failedPlaybackClientsUntil.size > 240) {
+    const oldestKey = failedPlaybackClientsUntil.keys().next().value;
+    if (!oldestKey) break;
+    failedPlaybackClientsUntil.delete(oldestKey);
+  }
+}
+
+function markPlaybackClientFailed(videoId: string, clientType: ClientType): void {
+  const now = Date.now();
+  failedPlaybackClientsUntil.set(
+    playbackFailureKey(videoId, clientType),
+    now + FAILED_CLIENT_COOLDOWN_MS,
+  );
+  prunePlaybackFailureCache(now);
+}
+
+function orderedPlaybackClients(videoId: string): PlaybackClientCandidate[] {
+  const now = Date.now();
+  const available = PLAYBACK_CLIENTS.filter(({ clientType }) => {
+    const until = failedPlaybackClientsUntil.get(playbackFailureKey(videoId, clientType)) || 0;
+    return until <= now;
+  });
+  // Allow a fresh pass after the whole list has cooled down; transient service
+  // failures must not permanently disable a video in this app session.
+  const pool = available.length ? available : PLAYBACK_CLIENTS;
+  return lastSuccessfulPlaybackClient
+    ? [
+        ...pool.filter(({ clientType }) => clientType === lastSuccessfulPlaybackClient),
+        ...pool.filter(({ clientType }) => clientType !== lastSuccessfulPlaybackClient),
+      ]
+    : [...pool];
+}
+
+function shouldRefreshPlaybackClient(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || '');
+  return /status code\s*(?:400|403|408|429|5\d\d)|http\s*(?:400|403|408|429|5\d\d)|decipher|signature|player.{0,24}(?:script|metadata)|timed?\s*out|network/i.test(message);
+}
+
+function playbackErrorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error || 'unknown error');
+  return message.replace(/https?:\/\/\S+/gi, '[stream endpoint]').replace(/\s+/g, ' ').trim().slice(0, 180);
+}
+
+async function resolvePlaybackWithClient(
+  videoId: string,
+  clientType: ClientType,
+): Promise<YouTubeMusicAudioStream> {
+  const resolveOnce = async () => {
+    const client = await getPlaybackClient(clientType);
+    const format = await client.getStreamingData(videoId, {
+      type: 'audio',
+      quality: 'best',
+    });
+
+    const record = format as unknown as {
+      has_audio?: boolean;
+      mime_type?: string;
+      bitrate?: number;
+      url?: string;
+      signature_cipher?: string;
+      cipher?: string;
+    };
+    if (!record.has_audio) {
+      throw new YouTubeMusicError('Bu istemci oynatılabilir ses biçimi döndürmedi.');
+    }
+
+    const initialUrl = record.url ? new URL(record.url) : null;
+    const needsDecipher = Boolean(record.signature_cipher || record.cipher)
+      || Boolean(initialUrl?.searchParams.has('n'));
+    const rawUrl = needsDecipher || !record.url
+      ? await format.decipher(client.session.player)
+      : record.url;
+
+    if (!rawUrl) {
+      throw new YouTubeMusicError('İstemci doğrudan ses URL’si döndürmedi.');
+    }
+
+    const streamUrl = new URL(rawUrl);
+    const hostname = streamUrl.hostname.toLowerCase();
+    if (
+      streamUrl.protocol !== 'https:'
+      || (hostname !== 'googlevideo.com' && !hostname.endsWith('.googlevideo.com'))
+    ) {
+      throw new YouTubeMusicError('Güvenli Google Video ses akışı doğrulanamadı.');
+    }
+
+    const expires = Number(streamUrl.searchParams.get('expire'));
+    const expiresAtMs = Number.isFinite(expires) && expires > 0
+      ? expires * 1000
+      : Date.now() + 3 * 60 * 1000;
+    if (expiresAtMs <= Date.now() + 20_000) {
+      throw new YouTubeMusicError('YouTube kısa ömürlü ses bağlantısı zaten sona ermek üzere.');
+    }
+
+    const mimeType = String(record.mime_type || 'audio/mp4').split(';', 1)[0].trim().toLowerCase();
+    if (!mimeType.startsWith('audio/')) {
+      throw new YouTubeMusicError('YouTube video biçimi döndürdü; ses biçimi kabul edilmedi.');
+    }
+
+    const origin = clientType === ClientType.MUSIC
+      ? 'https://music.youtube.com'
+      : clientType === ClientType.MWEB
+        ? 'https://m.youtube.com'
+        : 'https://www.youtube.com';
+    const userAgent = client.session.context.client.userAgent || YOUTUBE_AUDIO_USER_AGENT;
+
+    return {
+      url: streamUrl.toString(),
+      mimeType,
+      bitrate: Number(record.bitrate) || 0,
+      userAgent,
+      requestHeaders: {
+        Accept: '*/*',
+        Origin: origin,
+        Referer: origin + '/',
+        'User-Agent': userAgent,
+      },
+      expiresAtMs,
+    };
+  };
+
+  try {
+    return await resolveOnce();
+  } catch (firstError) {
+    if (!shouldRefreshPlaybackClient(firstError)) throw firstError;
+
+    // Refresh at most once for this client to recover changed player scripts,
+    // stale client metadata and transient server/network errors.
+    playbackClientPromises.delete(clientType);
+    try {
+      return await resolveOnce();
+    } catch (retryError) {
+      throw new YouTubeMusicError(
+        playbackErrorText(firstError) + ' (fresh-session retry: ' + playbackErrorText(retryError) + ')',
+      );
+    }
+  }
+}
+
+/**
+ * Resolve a short-lived direct audio stream. Native Android resolution is
+ * attempted by the caller first; this independent client ladder is the
+ * fallback. Signed URLs stay in memory only and are refreshed when needed.
+ */
+export async function resolveYouTubeMusicAudioStream(
+  videoId: string,
+): Promise<YouTubeMusicAudioStream> {
+  const normalizedId = videoId.trim();
+  if (!/^[A-Za-z0-9_-]{11}$/.test(normalizedId)) {
+    throw new YouTubeMusicError('YouTube Music parçasının video kimliği geçersiz.');
+  }
+
+  const cached = audioStreamCache.get(normalizedId);
+  if (cached && cached.cacheUntil > Date.now()) return cached.value;
+
+  const activeRequest = audioStreamRequests.get(normalizedId);
+  if (activeRequest) return activeRequest;
+
+  const pending = (async () => {
+    try {
+      const failures: string[] = [];
+      for (const candidate of orderedPlaybackClients(normalizedId)) {
+        try {
+          const stream = await resolvePlaybackWithClient(normalizedId, candidate.clientType);
+          lastSuccessfulPlaybackClient = candidate.clientType;
+          failedPlaybackClientsUntil.delete(playbackFailureKey(normalizedId, candidate.clientType));
+
+          const value: YouTubeMusicAudioStream = {
+            url: stream.url,
+            mimeType: stream.mimeType,
+            bitrate: Math.max(0, Number(stream.bitrate) || 0),
+            userAgent: stream.userAgent,
+            requestHeaders: stream.requestHeaders,
+            expiresAtMs: stream.expiresAtMs,
+          };
+          const cacheUntil = Math.min(value.expiresAtMs - 20_000, Date.now() + AUDIO_STREAM_CACHE_MS);
+          audioStreamCache.set(normalizedId, { value, cacheUntil });
+          if (audioStreamCache.size > 80) {
+            const firstKey = audioStreamCache.keys().next().value;
+            if (firstKey) audioStreamCache.delete(firstKey);
+          }
+          return value;
+        } catch (error) {
+          markPlaybackClientFailed(normalizedId, candidate.clientType);
+          failures.push(candidate.label + ': ' + playbackErrorText(error));
+        }
+      }
+
+      throw new YouTubeMusicError(
+        'YouTube Music ses akışı mevcut istemcilerle çözümlenemedi. ' + failures.join(' | '),
+      );
+    } catch (error) {
+      if (error instanceof YouTubeMusicError) throw error;
+      const message = error instanceof Error ? error.message : 'Bilinmeyen akış hatası';
+      throw new YouTubeMusicError('YouTube Music ses akışı çözümlenemedi: ' + playbackErrorText(message));
+    } finally {
+      audioStreamRequests.delete(normalizedId);
+    }
+  })();
+
+  audioStreamRequests.set(normalizedId, pending);
+  return pending;
 }
 
 function itemText(value: unknown): string {

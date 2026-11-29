@@ -80,6 +80,7 @@ interface ZunoPlaybackPlugin {
   setPlaybackRate(options: { rate: number }): Promise<void>;
   setVolume(options: { volume: number }): Promise<void>;
   getState(): Promise<NativePlaybackState>;
+  resolveAudio(options: { videoId: string }): Promise<NativeResolvedAudioStream>;
   downloadTrack(options: { track: Track; stream: NativeResolvedAudioStream }): Promise<void>;
   getDownloads(): Promise<{ downloads: NativeDownloadSnapshot[] }>;
   pauseDownload(options: { id: string }): Promise<void>;
