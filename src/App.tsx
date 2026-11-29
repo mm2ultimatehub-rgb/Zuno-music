@@ -957,11 +957,22 @@ export default function App() {
       setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
       showToast('YouTube Music ses akışı hazırlanıyor…');
 
-      const resolveStream = (videoId: string) => (
-        isAndroidNativePlayback()
-          ? zunoNativePlayback.resolveAudio({ videoId })
-          : resolveYouTubeMusicAudioStream(videoId)
-      );
+      const resolveStream = async (videoId: string) => {
+        if (!isAndroidNativePlayback()) {
+          return resolveYouTubeMusicAudioStream(videoId);
+        }
+        try {
+          return await zunoNativePlayback.resolveAudio({ videoId });
+        } catch (nativeError) {
+          try {
+            return await resolveYouTubeMusicAudioStream(videoId);
+          } catch (fallbackError) {
+            const nativeMessage = nativeError instanceof Error ? nativeError.message : 'Android çözümleyicisi başarısız oldu.';
+            const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : 'İkinci çözümleyici de başarısız oldu.';
+            throw new Error(nativeMessage + ' / ' + fallbackMessage);
+          }
+        }
+      };
 
       const toNativeTrack = (
         item: Track,
