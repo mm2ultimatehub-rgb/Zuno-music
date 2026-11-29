@@ -287,6 +287,7 @@ jobs:
           find release-files -maxdepth 1 -type f -printf '%f (%s bytes)\n' | sort
 
           test -s "release-files/ZUNO-Music-v${RELEASE_VERSION}-Android.apk"
+          cp "release-files/ZUNO-Music-v${RELEASE_VERSION}-Android.apk" "release-files/ZUNO-Music-Android-latest.apk"
           compgen -G "release-files/ZUNO-Music-v${RELEASE_VERSION}-Windows-Setup.exe" > /dev/null || compgen -G "release-files/ZUNO-Music-v${RELEASE_VERSION}-Windows.msi" > /dev/null
           compgen -G "release-files/ZUNO-Music-v${RELEASE_VERSION}-macOS.dmg" > /dev/null || compgen -G "release-files/ZUNO-Music-v${RELEASE_VERSION}-macOS.pkg" > /dev/null
           compgen -G "release-files/ZUNO-Music-v${RELEASE_VERSION}-Linux.AppImage" > /dev/null || compgen -G "release-files/ZUNO-Music-v${RELEASE_VERSION}-Linux.deb" > /dev/null || compgen -G "release-files/ZUNO-Music-v${RELEASE_VERSION}-Linux.rpm" > /dev/null
