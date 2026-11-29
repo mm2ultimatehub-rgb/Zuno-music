@@ -738,7 +738,10 @@ export default function App() {
   // Home loads YouTube Music's real personalised home feed, then supplements it
   // with public popular/new-music shelves so the first screen has a useful catalogue.
   useEffect(() => {
-    if (activeTab !== 'home' || youtubeMusicTracks.length > 0) return;
+    // Do not confuse Discover search results with a completed Home catalog.
+    // If the first load was cancelled or the user searched before returning
+    // Home, still fetch the real home shelves when the Home tab becomes active.
+    if (activeTab !== 'home' || youtubeMusicHomeSections.length > 0) return;
     const controller = new AbortController();
     setYoutubeMusicLoading(true);
     setYoutubeMusicError(null);
@@ -767,7 +770,7 @@ export default function App() {
       window.clearTimeout(homeLoadTimer);
       controller.abort();
     };
-  }, [activeTab, youtubeMusicTracks.length]);
+  }, [activeTab, youtubeMusicHomeSections.length]);
 
   // Search the same YouTube Music catalogue used by Zuno, only after the user submits a query.
   useEffect(() => {
@@ -1808,14 +1811,35 @@ export default function App() {
               <HomeView
                 catalogSections={youtubeMusicHomeSections}
                 tracks={allTracks}
-                albums={libraryAlbums}
+                albums={youtubeMusicAlbums}
                 artists={youtubeMusicArtists}
                 recentTrackIds={recentIds}
                 activeTrack={activeTrack}
                 isPlaying={isPlaying}
                 onPlayTrack={handlePlayTrack}
-                onOpenAlbum={(album) => setSelectedAlbum(album)}
+                onOpenAlbum={(album) => {
+                  if (album.trackIds.length > 0) {
+                    setSelectedAlbum(album);
+                    return;
+                  }
+                  const query = [album.title, album.artist].filter(Boolean).join(' ').trim();
+                  if (query) {
+                    setSearchCategory('all');
+                    setSearchQuery(query);
+                    setYoutubeSearchQuery(query);
+                    setActiveTab('discover');
+                  }
+                }}
                 onOpenDiscover={() => setActiveTab('discover')}
+                onSearchCatalog={(query) => {
+                  const normalizedQuery = query.trim();
+                  if (!normalizedQuery) return;
+                  setSettingsOpen(false);
+                  setSearchCategory('all');
+                  setSearchQuery(normalizedQuery);
+                  setYoutubeSearchQuery(normalizedQuery);
+                  setActiveTab('discover');
+                }}
                 accentColor={settings.accentColor}
                 darkMode={darkMode}
                 catalogLoading={youtubeMusicLoading}

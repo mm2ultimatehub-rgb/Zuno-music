@@ -15,6 +15,7 @@ interface HomeViewProps {
   onPlayTrack: (track: Track, contextIds?: string[]) => void;
   onOpenAlbum: (album: Album) => void;
   onOpenDiscover: () => void;
+  onSearchCatalog?: (query: string) => void;
   accentColor: string;
   darkMode: boolean;
   catalogLoading?: boolean;
@@ -32,6 +33,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onPlayTrack,
   onOpenAlbum,
   onOpenDiscover,
+  onSearchCatalog,
   accentColor,
   darkMode,
   catalogLoading = false,
@@ -262,8 +264,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
           <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory">
-            {artists.slice(0, 16).map((artist) => (
-              <div key={artist.id} className="flex w-[104px] shrink-0 snap-start flex-col items-center gap-2 text-center">
+            {artists.slice(0, 20).map((artist) => (
+              <button
+                key={artist.id}
+                type="button"
+                onClick={() => onSearchCatalog?.(artist.name)}
+                className="flex w-[104px] shrink-0 snap-start flex-col items-center gap-2 text-center transition-transform active:scale-[0.97]"
+                aria-label={`${artist.name} sanatçısını ara`}
+              >
                 <ArtworkImage
                   src={artist.coverUrl || `${import.meta.env.BASE_URL}zuno-icon.svg`}
                   alt={artist.name}
@@ -272,7 +280,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 />
                 <span className="w-full truncate text-xs font-semibold">{artist.name}</span>
                 <span className="w-full truncate text-[10px] opacity-55">{artist.genre}</span>
-              </div>
+              </button>
             ))}
           </div>
         </section>
@@ -282,14 +290,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {albums.length > 0 && (
         <section className="space-y-3.5">
           <div className="flex items-center justify-between gap-4">
-            <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Albüm koleksiyonu')}</h2>
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.15em] opacity-50">YouTube Music kataloğu</p>
+              <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Gerçek albümler')}</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenDiscover}
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-medium opacity-70 hover:opacity-100"
+            >
+              {tr('Daha fazlası')} <ChevronRight className="h-3.5 w-3.5" />
+            </button>
           </div>
           <div className="flex gap-3.5 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory">
-            {albums.map((album) => (
+            {albums.slice(0, 20).map((album) => (
               <button
                 key={album.id}
                 type="button"
-                onClick={() => onOpenAlbum(album)}
+                onClick={() => {
+                  if (album.trackIds.length > 0) {
+                    onOpenAlbum(album);
+                  } else {
+                    onSearchCatalog?.([album.title, album.artist].filter(Boolean).join(' '));
+                  }
+                }}
                 className={`group snap-start flex w-[156px] sm:w-[176px] shrink-0 flex-col rounded-2xl border p-2.5 text-left transition-all active:scale-[0.98] ${surfaceCls}`}
               >
                 <div className="mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-slate-900">
