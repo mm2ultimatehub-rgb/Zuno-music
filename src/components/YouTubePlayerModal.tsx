@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Maximize2, Pause, Play, SkipBack, SkipForward, X, Youtube } from 'lucide-react';
+import { Maximize2, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
 import type { YouTubeVideo } from '../utils/youtubeMusicApi';
 import { useTranslation } from '../utils/i18n';
 
@@ -31,6 +31,7 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
   useEffect(() => {
     if (!video) return;
     setIsPlaying(false);
+    onPlaybackStateChange?.(false);
     setPlayerError(false);
     setAutoplayBlocked(false);
     setExpanded(true);
@@ -45,18 +46,20 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
       const message = data as { event?: string; info?: { playerState?: number }; infoDelivery?: { playerState?: number }; data?: number };
       if (message.event === 'onError') {
         setIsPlaying(false);
+        onPlaybackStateChange?.(false);
         setPlayerError(true);
         setAutoplayBlocked(false);
         return;
       }
       if (message.event === 'onAutoplayBlocked') {
         setIsPlaying(false);
+        onPlaybackStateChange?.(false);
         setAutoplayBlocked(true);
         return;
       }
       const state = message.infoDelivery?.playerState ?? message.info?.playerState ?? message.data;
-      if (state === 1) { setIsPlaying(true); setAutoplayBlocked(false); }
-      if (state === 2 || state === 0) setIsPlaying(false);
+      if (state === 1) { setIsPlaying(true); onPlaybackStateChange?.(true); setAutoplayBlocked(false); }
+      if (state === 2 || state === 0) { setIsPlaying(false); onPlaybackStateChange?.(false); }
     };
 
     window.addEventListener('message', handlePlayerMessage);
@@ -160,7 +163,9 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
               <div className="min-w-0 flex-1">
                 <span className="block text-xs text-white/55">{tr("Resmî YouTube oynatıcısı · Reklamlar ve yayın hakları YouTube tarafından yönetilir")}</span>
                 <a
-                  href={'https://music.youtube.com/watch?v=' + encodeURIComponent(video.videoId)}
+                  href={video.playlistId
+                    ? 'https://music.youtube.com/playlist?list=' + encodeURIComponent(video.playlistId)
+                    : 'https://music.youtube.com/watch?v=' + encodeURIComponent(video.videoId)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-1 inline-block text-xs font-semibold text-white/80 underline underline-offset-4"
