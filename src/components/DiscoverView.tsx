@@ -320,9 +320,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       )}
 
       {/* Results: Albums */}
-      {(category === 'all' || category === 'albums') && filteredAlbums.length > 0 && (
+      {(category === 'all' || category === 'albums' || category === 'playlists') && filteredAlbums.length > 0 && (
         <section className="space-y-3">
-          <h2 className="font-display text-base font-semibold tracking-tight opacity-90" >{tr('Albümler')}</h2>
+          <h2 className="font-display text-base font-semibold tracking-tight opacity-90" >{category === 'playlists' ? tr('Çalma listeleri') : tr('Albüm ve listeler')}</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             {filteredAlbums.map((album) => (
               <button
@@ -343,7 +343,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 />
                 <span className="truncate text-sm font-semibold">{album.title}</span>
                 <span className="truncate text-xs opacity-65">
-                  {album.artist} · {album.year}
+                  {album.artist}{album.year ? ' · ' + album.year : album.playlistId ? ' · YouTube listesi' : ''}
                 </span>
               </button>
             ))}
