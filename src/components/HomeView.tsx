@@ -292,7 +292,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold uppercase tracking-[0.15em] opacity-50">YouTube Music kataloğu</p>
-              <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Gerçek albümler')}</h2>
+              <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Albüm ve müzik listeleri')}</h2>
             </div>
             <button
               type="button"
@@ -307,22 +307,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 key={album.id}
                 type="button"
-                onClick={() => {
-                  if (album.trackIds.length > 0) {
-                    onOpenAlbum(album);
-                  } else {
-                    onSearchCatalog?.([album.title, album.artist].filter(Boolean).join(' '));
-                  }
-                }}
+                onClick={() => onOpenAlbum(album)}
                 className={`group snap-start flex w-[156px] sm:w-[176px] shrink-0 flex-col rounded-2xl border p-2.5 text-left transition-all active:scale-[0.98] ${surfaceCls}`}
               >
                 <div className="mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-slate-900">
                   <ArtworkImage src={album.coverUrl} alt={`${album.title} albümü`} referrerPolicy="no-referrer" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
                 </div>
                 <span className="truncate text-sm font-semibold">{album.title}</span>
-                <span className="mt-0.5 truncate text-xs opacity-65">
-                  {album.artist}{album.year ? ` · ${album.year}` : ''}
-                </span>
+                <span className="mt-0.5 truncate text-xs opacity-65">{album.artist}</span>
+                <span className="mt-1 text-[10px] opacity-45">{album.playlistId ? tr('YouTube listesi') : album.year || tr('Albüm')}</span>
               </button>
             ))}
           </div>

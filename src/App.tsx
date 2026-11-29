@@ -39,7 +39,7 @@ import {
 import { formatDuration, getNextTrackId } from './utils/zunoLogic';
 import { zunoAudioEngine } from './utils/audioEngine';
 import { createAudioId, deleteAudioFile, fetchAudioBlob, listAudioFiles, readAudioDuration, saveAudioFile } from './utils/localAudioLibrary';
-import { loadYouTubeMusicHome, searchYouTubeMusic, youtubeVideoFromTrack, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
+import { loadYouTubeMusicHome, searchYouTubeMusic, youtubeVideoFromAlbum, youtubeVideoFromTrack, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
 import {
   isAndroidNativePlayback,
   zunoNativePlayback,
@@ -781,7 +781,12 @@ export default function App() {
     setYoutubeMusicLoading(true);
     setYoutubeMusicError(null);
     const timer = window.setTimeout(() => {
-      void searchYouTubeMusic(query, { signal: controller.signal })
+      const kind = searchCategory === 'albums' || searchCategory === 'playlists'
+        ? 'playlist'
+        : searchCategory === 'artists'
+          ? 'channel'
+          : 'video';
+      void searchYouTubeMusic(query, { signal: controller.signal, kind })
         .then((results) => {
           if (controller.signal.aborted) return;
           setYoutubeMusicTracks((previous) => mergeCatalogItems(results.tracks, previous));
@@ -805,7 +810,7 @@ export default function App() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [activeTab, youtubeSearchQuery, externalSearchRevision]);
+  }, [activeTab, youtubeSearchQuery, searchCategory, externalSearchRevision]);
 
   // Restore imported audio and completed offline downloads from persistent IndexedDB storage.
   useEffect(() => {
@@ -1818,6 +1823,12 @@ export default function App() {
                 isPlaying={isPlaying}
                 onPlayTrack={handlePlayTrack}
                 onOpenAlbum={(album) => {
+                  if (album.playlistId) {
+                    setSelectedYoutubeVideo(youtubeVideoFromAlbum(album));
+                    setSelectedAlbum(null);
+                    setIsPlaying(false);
+                    return;
+                  }
                   if (album.trackIds.length > 0) {
                     setSelectedAlbum(album);
                     return;
@@ -1874,7 +1885,15 @@ export default function App() {
                 onClearHistory={() => setSearchHistory([])}
                 activeTrackId={activeTrack.id}
                 onPlayTrack={handlePlayTrack}
-                onOpenAlbum={(album) => setSelectedAlbum(album)}
+                onOpenAlbum={(album) => {
+                  if (album.playlistId) {
+                    setSelectedYoutubeVideo(youtubeVideoFromAlbum(album));
+                    setSelectedAlbum(null);
+                    setIsPlaying(false);
+                  } else {
+                    setSelectedAlbum(album);
+                  }
+                }}
                 onAddToQueue={(track) => {
                   if (track.provider === 'youtube-music') {
                     setYoutubeMusicQueue((previous) => (
@@ -1914,7 +1933,15 @@ export default function App() {
                 recentTrackIds={recentIds}
                 activeTrackId={activeTrack.id}
                 onPlayTrack={handlePlayTrack}
-                onOpenAlbum={(album) => setSelectedAlbum(album)}
+                onOpenAlbum={(album) => {
+                  if (album.playlistId) {
+                    setSelectedYoutubeVideo(youtubeVideoFromAlbum(album));
+                    setSelectedAlbum(null);
+                    setIsPlaying(false);
+                  } else {
+                    setSelectedAlbum(album);
+                  }
+                }}
                 onToggleFavorite={handleToggleFavorite}
                 onCreatePlaylist={(name, description) => {
                   const newPl: Playlist = {
@@ -2313,8 +2340,8 @@ export default function App() {
           setIsPlaying(false);
           setNativePlaybackActive(false);
         }}
-        onPrevious={() => handleSkip('prev')}
-        onNext={() => handleSkip('next')}
+        onPrevious={selectedYoutubeVideo?.playlistId ? undefined : () => handleSkip('prev')}
+        onNext={selectedYoutubeVideo?.playlistId ? undefined : () => handleSkip('next')}
       />
       {/* Album Detail Sheet/Modal */}
       <AlbumModal
