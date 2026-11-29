@@ -1808,14 +1808,35 @@ export default function App() {
               <HomeView
                 catalogSections={youtubeMusicHomeSections}
                 tracks={allTracks}
-                albums={libraryAlbums}
+                albums={youtubeMusicAlbums}
                 artists={youtubeMusicArtists}
                 recentTrackIds={recentIds}
                 activeTrack={activeTrack}
                 isPlaying={isPlaying}
                 onPlayTrack={handlePlayTrack}
-                onOpenAlbum={(album) => setSelectedAlbum(album)}
+                onOpenAlbum={(album) => {
+                  if (album.trackIds.length > 0) {
+                    setSelectedAlbum(album);
+                    return;
+                  }
+                  const query = [album.title, album.artist].filter(Boolean).join(' ').trim();
+                  if (query) {
+                    setSearchCategory('all');
+                    setSearchQuery(query);
+                    setYoutubeSearchQuery(query);
+                    setActiveTab('discover');
+                  }
+                }}
                 onOpenDiscover={() => setActiveTab('discover')}
+                onSearchCatalog={(query) => {
+                  const normalizedQuery = query.trim();
+                  if (!normalizedQuery) return;
+                  setSettingsOpen(false);
+                  setSearchCategory('all');
+                  setSearchQuery(normalizedQuery);
+                  setYoutubeSearchQuery(normalizedQuery);
+                  setActiveTab('discover');
+                }}
                 accentColor={settings.accentColor}
                 darkMode={darkMode}
                 catalogLoading={youtubeMusicLoading}
