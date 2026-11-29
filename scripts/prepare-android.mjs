@@ -38,8 +38,21 @@ const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
 rootGradle = rootGradle.replace(
   /com\.android\.tools\.build:gradle:[0-9.]+/,
-  'com.android.tools.build:gradle:9.6.0',
+  'com.android.tools.build:gradle:9.5.1',
 );
+
+const rootBuildscript = locateBlock(rootGradle, /buildscript\\s*\\{/);
+const rootBuildscriptDependencies = rootBuildscript
+  ? locateBlock(rootGradle, /dependencies\\s*\\{/, rootBuildscript.open + 1)
+  : null;
+if (!rootBuildscriptDependencies) {
+  throw new Error('Could not find the root Gradle buildscript dependencies for built-in Kotlin.');
+}
+if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
+  rootGradle = rootGradle.slice(0, rootBuildscriptDependencies.close)
+    + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\\n"
+    + rootGradle.slice(rootBuildscriptDependencies.close);
+}
 
 // AGP 9.5 provides built-in Kotlin support; no external Kotlin plugin is applied.
 
@@ -49,7 +62,7 @@ const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrappe
 let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
 wrapperProperties = wrapperProperties.replace(
   /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/,
-  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.8.2-bin.zip',
+  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.7.0-bin.zip',
 );
 fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
 
