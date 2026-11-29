@@ -16,3 +16,7 @@ The upstream project and this integration are not affiliated with or endorsed by
 ## AndroidX Media3
 
 ZUNO Music uses AndroidX Media3 libraries for native Android playback, media sessions, download management and caching. These libraries are distributed under their respective AndroidX open-source licenses. The dependencies are declared in the generated Android app Gradle configuration by scripts/prepare-android.mjs.
+
+## ZUNO-Obfuscator
+
+ZUNO Music's Android build fetches the separately maintained, version-pinned resolver from [mm2ultimatehub-rgb/ZUNO-Obfuscator](https://github.com/mm2ultimatehub-rgb/ZUNO-Obfuscator) at commit `f5fd8ee448b139cfa7bfe64f045ba2ac17369a08`. The build copies its Kotlin sources and bundled QuickJS assets into a local Android library module and includes the upstream `LICENSE` file with that module. The resolver is distributed under GPL-3.0; its source-file copyright and attribution notices are preserved.
