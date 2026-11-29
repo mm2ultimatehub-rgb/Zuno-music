@@ -53,6 +53,22 @@ public final class ZunoPlaybackPlugin extends Plugin {
         ZunoDownloadEngine.getDownloadManager(getContext()).addListener(downloadListener);
     }
 
+    @PluginMethod
+    public void resolveAudio(PluginCall call) {
+        String videoId = call.getString("videoId", "").trim();
+        if (videoId.isEmpty()) {
+            call.reject("A YouTube Music video ID is required.");
+            return;
+        }
+        ZunoYoutubeResolver.resolve(getContext(), videoId, (result, error) -> {
+            if (error != null || result == null) {
+                call.reject(error == null ? "Could not resolve the YouTube Music audio stream." : error);
+                return;
+            }
+            call.resolve(new JSObject(result.toString()));
+        });
+    }
+
     private DownloadRequest buildDownloadRequest(JSONObject track, JSONObject stream) throws Exception {
         String id = track.optString("id", "").trim();
         String videoId = track.optString("providerTrackId", "").trim();
