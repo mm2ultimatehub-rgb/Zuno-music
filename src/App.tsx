@@ -39,7 +39,7 @@ import {
 import { formatDuration, getNextTrackId } from './utils/zunoLogic';
 import { zunoAudioEngine } from './utils/audioEngine';
 import { createAudioId, deleteAudioFile, fetchAudioBlob, listAudioFiles, readAudioDuration, saveAudioFile } from './utils/localAudioLibrary';
-import { loadYouTubeMusicHome, resolveYouTubeMusicAudioStream, searchYouTubeMusic, youtubeVideoFromTrack, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
+import { loadYouTubeMusicHome, searchYouTubeMusic, youtubeVideoFromTrack, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
 import {
   isAndroidNativePlayback,
   zunoNativePlayback,
@@ -885,8 +885,8 @@ export default function App() {
   }, [showToast]);
 
   const startYouTubeMusicTrack = useCallback(
-    async (track: Track, contextIds?: string[], isRecovery = false) => {
-      const requestId = ++youtubePlaybackRequestRef.current;
+    (track: Track, contextIds?: string[], isRecovery = false) => {
+      ++youtubePlaybackRequestRef.current;
       if (!isRecovery) nativePlaybackRecoveryAttemptsRef.current.delete(track.id);
       nativeForegroundWarningTrackRef.current = '';
       nativePlaybackStartedAtRef.current = 0;
@@ -910,125 +910,16 @@ export default function App() {
       if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
       zunoAudioEngine.pause();
       setNativePlaybackActive(false);
-      setSelectedYoutubeVideo(null);
+      setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
       setActiveTrackId(track.id);
       setCurrentTimeSec(0);
       setIsPlaying(false);
       setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
-      showToast(
-        isAndroidNativePlayback() && track.offlineCached
-          ? 'Çevrimdışı parça hazırlanıyor…'
-          : 'YouTube Music ses akışı hazırlanıyor…'
-      );
 
-      // Android uses the native resolver only. The browser youtubei.js
-      // decipher fallback relies on dynamic player-script evaluation and can
-      // destabilize Android WebView; a native failure is reported to the UI.
-      const resolveStream = async (videoId: string) => {
-        if (isAndroidNativePlayback()) {
-          return zunoNativePlayback.resolveAudio({ videoId });
-        }
-        return resolveYouTubeMusicAudioStream(videoId);
-      };
-
-      const toNativeTrack = (
-        item: Track,
-        stream: Awaited<ReturnType<typeof resolveStream>>
-      ) => ({
-        id: item.id,
-        url: stream.url,
-        title: item.title,
-        artist: item.artist,
-        album: item.album,
-        artworkUrl: item.coverUrl,
-        userAgent: stream.userAgent,
-        requestHeaders: stream.requestHeaders,
-      });
-
-      try {
-        const offlineStreamForTrack = (item: Track) => ({
-          // Media3 reads this URI from its completed cache entry using item.id
-          // as the custom cache key; it does not need a network response.
-          url: item.audioUrl || `https://offline.zuno.invalid/${encodeURIComponent(item.id)}`,
-          mimeType: 'audio/mp4',
-          bitrate: 0,
-          userAgent: 'ZUNO Music Android',
-          requestHeaders: {},
-          expiresAtMs: Number.MAX_SAFE_INTEGER,
-        });
-        const stream = isAndroidNativePlayback() && track.offlineCached
-          ? offlineStreamForTrack(track)
-          : await resolveStream(track.providerTrackId || '');
-        if (requestId !== youtubePlaybackRequestRef.current) return;
-
-        if (isAndroidNativePlayback()) {
-          const nativeTrack = toNativeTrack(track, stream);
-          await zunoNativePlayback.play(nativeTrack);
-          if (requestId !== youtubePlaybackRequestRef.current) {
-            await zunoNativePlayback.stop().catch(() => undefined);
-            return;
-          }
-
-          setNativePlaybackActive(true);
-          setIsPlaying(true);
-          nativePlaybackStartedAtRef.current = Date.now();
-
-          // Resolve only the next item, after the current item has started.
-          // Large eager preloads can run several YouTube player resolutions for
-          // one tap and put unnecessary pressure on Android WebView and memory.
-          const nextTrack = orderedQueue[1];
-          if (nextTrack?.providerTrackId) {
-            void (async () => {
-              const nextStream = nextTrack.offlineCached
-                ? offlineStreamForTrack(nextTrack)
-                : await resolveStream(nextTrack.providerTrackId as string);
-              if (requestId !== youtubePlaybackRequestRef.current) return;
-              await zunoNativePlayback.setQueue({
-                tracks: [nativeTrack, toNativeTrack(nextTrack, nextStream)],
-                startIndex: 0,
-              });
-            })().catch((error: unknown) => {
-              const message = error instanceof Error ? error.message : 'Sonraki parça hazırlanamadı.';
-              showToast('Şarkı çalıyor; sonraki parça henüz hazırlanamadı: ' + message);
-            });
-          }
-        } else {
-          const playableTrack: Track = {
-            ...track,
-            audioUrl: stream.url,
-            audioObjectUrl: undefined,
-          };
-          const started = zunoAudioEngine.startTrack(playableTrack, 0, (error) => {
-            setIsPlaying(false);
-            showToast('YouTube Music ses akışı kesildi: ' + error.message);
-          });
-          setIsPlaying(started);
-          if (!started) throw new Error('Bu cihazda ses oynatma başlatılamadı.');
-        }
-
-        showToast('Çalıyor: ' + track.title);
-      } catch (error) {
-        if (requestId !== youtubePlaybackRequestRef.current) return;
-        setNativePlaybackActive(false);
-        setIsPlaying(false);
-        nativePlaybackStartedAtRef.current = 0;
-        const message = error instanceof Error ? error.message : 'Bilinmeyen oynatma hatası';
-
-        // A bot/human verification challenge is not a missing audio format.
-        // Do not try to defeat it with more client fingerprints or stream URLs:
-        // hand the selected item to YouTube's official embedded player instead.
-        const needsYouTubeVerification =
-          /sign[ -]?in.{0,100}(?:confirm|verify).{0,100}(?:not a bot|human)|(?:confirm|verify).{0,100}(?:not a bot|human)/i
-            .test(message);
-        if (needsYouTubeVerification) {
-          void zunoNativePlayback.stop().catch(() => undefined);
-          setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
-          showToast('YouTube oturum doğrulaması istendi. Resmî oynatıcı açıldı; giriş yapman gerekebilir.');
-          return;
-        }
-
-        showToast('YouTube Music oynatılamadı: ' + message);
-      }
+      // YouTube content is played through YouTube's official embedded player.
+      // Do not extract a hidden audio stream: Google sign-in or OAuth scopes do
+      // not grant permission to download/cache YouTube audiovisual content.
+      showToast('YouTube resmî oynatıcısı açılıyor: ' + track.title);
     },
     [allTracks, nativePlaybackActive, showToast, youtubeMusicTracks]
   );
