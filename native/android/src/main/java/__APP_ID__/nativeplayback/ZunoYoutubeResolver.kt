@@ -117,6 +117,7 @@ object ZunoYoutubeResolver {
                 }
             }
         }
+    }
 
     /**
      * Resolve a fresh audio URL synchronously for Media3's downloader factory.
@@ -167,6 +168,5 @@ object ZunoYoutubeResolver {
                 .put("expiresAtMs", stream.expiresAtMs)
                 .put("contentLength", stream.contentLength)
         }
-    }
     }
 }
