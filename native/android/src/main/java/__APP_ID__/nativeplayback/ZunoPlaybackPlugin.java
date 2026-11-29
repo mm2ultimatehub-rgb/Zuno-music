@@ -65,7 +65,12 @@ public final class ZunoPlaybackPlugin extends Plugin {
                 call.reject(error == null ? "Could not resolve the YouTube Music audio stream." : error);
                 return;
             }
-            call.resolve(new JSObject(result.toString()));
+            try {
+                call.resolve(new JSObject(result.toString()));
+            } catch (Exception conversionError) {
+                call.reject("Could not convert the resolved audio stream response: "
+                    + conversionError.getMessage(), conversionError);
+            }
         });
     }
 
