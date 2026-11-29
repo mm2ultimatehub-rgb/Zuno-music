@@ -496,7 +496,7 @@ function playbackErrorText(error: unknown): string {
 async function resolvePlaybackWithClient(
   videoId: string,
   clientType: ClientType,
-): Promise<Omit<YouTubeMusicAudioStream, 'expiresAtMs'>> {
+): Promise<YouTubeMusicAudioStream> {
   const resolveOnce = async () => {
     const client = await getPlaybackClient(clientType);
     const format = await client.getStreamingData(videoId, {
