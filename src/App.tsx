@@ -957,9 +957,15 @@ export default function App() {
       setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
       showToast('YouTube Music ses akışı hazırlanıyor…');
 
+      const resolveStream = (videoId: string) => (
+        isAndroidNativePlayback()
+          ? zunoNativePlayback.resolveAudio({ videoId })
+          : resolveYouTubeMusicAudioStream(videoId)
+      );
+
       const toNativeTrack = (
         item: Track,
-        stream: Awaited<ReturnType<typeof resolveYouTubeMusicAudioStream>>
+        stream: Awaited<ReturnType<typeof resolveStream>>
       ) => ({
         id: item.id,
         url: stream.url,
@@ -972,7 +978,7 @@ export default function App() {
       });
 
       try {
-        const stream = await resolveYouTubeMusicAudioStream(track.providerTrackId || '');
+        const stream = await resolveStream(track.providerTrackId || '');
         if (requestId !== youtubePlaybackRequestRef.current) return;
 
         if (isAndroidNativePlayback()) {
@@ -994,7 +1000,7 @@ export default function App() {
             for (const nextTrack of orderedQueue.slice(1, 6)) {
               if (!nextTrack.providerTrackId) continue;
               try {
-                const nextStream = await resolveYouTubeMusicAudioStream(nextTrack.providerTrackId);
+                const nextStream = await resolveStream(nextTrack.providerTrackId);
                 upcoming.push(toNativeTrack(nextTrack, nextStream));
               } catch {
                 // A single unavailable track must not interrupt the current playback.
