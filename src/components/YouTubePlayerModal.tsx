@@ -62,36 +62,6 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
     return () => window.removeEventListener('message', handlePlayerMessage);
   }, [video?.videoId]);
 
-  useEffect(() => {
-    if (!video || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
-    const session = navigator.mediaSession;
-    try {
-      session.metadata = new MediaMetadata({
-        title: video.title,
-        artist: video.channelTitle,
-        album: 'YouTube · ZUNO Music',
-        artwork: [{ src: video.thumbnailUrl, sizes: '480x360' }],
-      });
-      session.playbackState = isPlaying ? 'playing' : 'paused';
-      session.setActionHandler('play', () => { sendPlayerCommand('playVideo'); });
-      session.setActionHandler('pause', () => { sendPlayerCommand('pauseVideo'); });
-      if (onPrevious) session.setActionHandler('previoustrack', onPrevious);
-      if (onNext) session.setActionHandler('nexttrack', onNext);
-    } catch {
-      // Media Session controls vary between browsers and native WebViews.
-    }
-    return () => {
-      try {
-        session.setActionHandler('play', null);
-        session.setActionHandler('pause', null);
-        session.setActionHandler('previoustrack', null);
-        session.setActionHandler('nexttrack', null);
-      } catch {
-        // Ignore unsupported actions.
-      }
-    };
-  }, [video, isPlaying, sendPlayerCommand, onPrevious, onNext]);
-
   if (!video) return null;
 
   const embedUrl = YOUTUBE_ORIGIN + '/embed/'
