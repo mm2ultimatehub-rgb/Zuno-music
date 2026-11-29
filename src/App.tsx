@@ -39,7 +39,7 @@ import {
 import { formatDuration, getNextTrackId } from './utils/zunoLogic';
 import { zunoAudioEngine } from './utils/audioEngine';
 import { createAudioId, deleteAudioFile, fetchAudioBlob, listAudioFiles, readAudioDuration, saveAudioFile } from './utils/localAudioLibrary';
-import { loadYouTubeMusicHome, resolveYouTubeMusicAudioStream, searchYouTubeMusic, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
+import { loadYouTubeMusicHome, resolveYouTubeMusicAudioStream, searchYouTubeMusic, youtubeVideoFromTrack, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
 import {
   isAndroidNativePlayback,
   zunoNativePlayback,
@@ -1013,6 +1013,20 @@ export default function App() {
         setIsPlaying(false);
         nativePlaybackStartedAtRef.current = 0;
         const message = error instanceof Error ? error.message : 'Bilinmeyen oynatma hatası';
+
+        // A bot/human verification challenge is not a missing audio format.
+        // Do not try to defeat it with more client fingerprints or stream URLs:
+        // hand the selected item to YouTube's official embedded player instead.
+        const needsYouTubeVerification =
+          /sign[ -]?in.{0,100}(?:confirm|verify).{0,100}(?:not a bot|human)|(?:confirm|verify).{0,100}(?:not a bot|human)/i
+            .test(message);
+        if (needsYouTubeVerification) {
+          void zunoNativePlayback.stop().catch(() => undefined);
+          setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
+          showToast('YouTube oturum doğrulaması istendi. Resmî oynatıcı açıldı; giriş yapman gerekebilir.');
+          return;
+        }
+
         showToast('YouTube Music oynatılamadı: ' + message);
       }
     },
@@ -1457,6 +1471,10 @@ export default function App() {
 
   const handleDownloadTrack = useCallback(
     async (track: Track) => {
+      if (track.provider === 'youtube-music') {
+        showToast('YouTube videolarını ZUNO içinde indirmek veya çevrimdışı saklamak için YouTube’dan önceden yazılı izin gerekir. Resmî çevrimdışı indirmeyi YouTube Music uygulamasında kullanabilirsin.');
+        return;
+      }
       const existing = downloads.find((item) => item.trackId === track.id);
       if (existing?.status === 'completed') {
         showToast(`${track.title} çevrimdışı kullanıma hazır`);
@@ -1471,53 +1489,6 @@ export default function App() {
         }
         return;
       }
-      if (track.provider === 'youtube-music') {
-        if (!isAndroidNativePlayback()) {
-          showToast('YouTube çevrimdışı indirmeleri şu anda Android uygulamasında kullanılabilir.');
-          return;
-        }
-
-        const videoId = track.providerTrackId || '';
-        if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-          showToast('Bu YouTube parçasının video kimliği geçersiz.');
-          return;
-        }
-
-        const downloadId = track.id;
-        const initialItem: DownloadItem = {
-          id: downloadId,
-          trackId: track.id,
-          status: 'queued',
-          progress: 0,
-          downloadedMb: 0,
-          totalMb: 0,
-          addedAt: Date.now(),
-        };
-        setDownloads((previous) => [
-          initialItem,
-          ...previous.filter((item) => item.trackId !== track.id),
-        ]);
-        showToast('YouTube ses bağlantısı hazırlanıyor: ' + track.title);
-
-        try {
-          // Resolve on-device so the native downloader receives the exact headers
-          // and a fresh, short-lived Google Video audio URL.
-          const stream = await zunoNativePlayback.resolveAudio({ videoId });
-          if (stream.expiresAtMs && stream.expiresAtMs <= Date.now() + 10_000) {
-            throw new Error('YouTube ses bağlantısının süresi dolmak üzere; yeniden deneyin.');
-          }
-          await zunoNativePlayback.downloadTrack({ track, stream });
-          showToast('İndirme kuyruğa eklendi: ' + track.title);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'YouTube parçası indirilemedi.';
-          setDownloads((previous) => previous.map((item) => item.id === downloadId
-            ? { ...item, status: 'error', errorMessage: message }
-            : item));
-          showToast(track.title + ' indirilemedi: ' + message);
-        }
-        return;
-      }
-
       if (!track.downloadUrl) {
         if (track.isLocal && track.audioFileId) {
           const size = track.fileSizeMb;
@@ -1940,13 +1911,33 @@ export default function App() {
               <HomeView
                 catalogSections={youtubeMusicHomeSections}
                 tracks={allTracks}
-                albums={libraryAlbums}
+                albums={youtubeMusicAlbums}
+                artists={youtubeMusicArtists}
                 recentTrackIds={recentIds}
                 activeTrack={activeTrack}
                 isPlaying={isPlaying}
                 onPlayTrack={handlePlayTrack}
-                onOpenAlbum={(album) => setSelectedAlbum(album)}
+                onOpenAlbum={(album) => {
+                  if (album.trackIds.length > 0) {
+                    setSelectedAlbum(album);
+                  } else {
+                    const query = [album.title, album.artist].filter(Boolean).join(' ').trim();
+                    setSearchCategory('all');
+                    setSearchQuery(query);
+                    setYoutubeSearchQuery(query);
+                    setActiveTab('discover');
+                  }
+                }}
                 onOpenDiscover={() => setActiveTab('discover')}
+                onSearchCatalog={(query) => {
+                  const normalizedQuery = query.trim();
+                  if (!normalizedQuery) return;
+                  setSettingsOpen(false);
+                  setSearchCategory('all');
+                  setSearchQuery(normalizedQuery);
+                  setYoutubeSearchQuery(normalizedQuery);
+                  setActiveTab('discover');
+                }}
                 accentColor={settings.accentColor}
                 darkMode={darkMode}
                 catalogLoading={youtubeMusicLoading}
