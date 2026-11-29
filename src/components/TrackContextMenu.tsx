@@ -138,19 +138,23 @@ export const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={track.provider === 'youtube-music'}
                   onClick={() => {
                     onDownload(track);
                     setOpen(false);
                   }}
-                  className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left hover:bg-white/10"
+                  title={track.provider === 'youtube-music' ? 'YouTube Music içeriklerini ZUNO içinde çevrimdışı kaydetmek için YouTube’un önceden yazılı izni gerekir.' : undefined}
+                  className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Download className="h-4 w-4 opacity-75" />
                   <span>
-                    {downloadItem?.status === 'completed'
-                      ? 'İndirildi'
-                      : downloadItem?.status === 'downloading'
-                        ? 'İndiriliyor'
-                        : 'Cihaza indir'}
+                    {track.provider === 'youtube-music'
+                      ? 'YouTube Music uygulamasında indir'
+                      : downloadItem?.status === 'completed'
+                        ? 'İndirildi'
+                        : downloadItem?.status === 'downloading'
+                          ? 'İndiriliyor'
+                          : 'Cihaza indir'}
                   </span>
                 </button>
               </div>
