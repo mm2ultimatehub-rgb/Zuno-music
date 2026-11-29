@@ -307,7 +307,9 @@ export async function loadYouTubeMusicHome(
   }
   ensureNotAborted(options.signal);
 
-  const [popularResponse, freshTracks, playlistAlbums] = await Promise.all([
+  // Keep the home feed useful when one YouTube Data API endpoint is temporarily
+  // rate-limited or returns no data. A failed playlist lookup must not hide songs.
+  const [popularResult, freshResult, playlistResult] = await Promise.allSettled([
     youtubeApiGet<VideoListResponse>('videos', {
       part: 'snippet,contentDetails,status',
       chart: 'mostPopular',
@@ -320,7 +322,10 @@ export async function loadYouTubeMusicHome(
   ]);
 
   ensureNotAborted(options.signal);
-  const popularTracks = (popularResponse.items || [])
+  const popularResponse = popularResult.status === 'fulfilled' ? popularResult.value : null;
+  const freshTracks = freshResult.status === 'fulfilled' ? freshResult.value : [];
+  const playlistAlbums = playlistResult.status === 'fulfilled' ? playlistResult.value : [];
+  const popularTracks = (popularResponse?.items || [])
     .map(trackFromVideo).filter((item): item is Track => Boolean(item));
   const popular = uniqueById(popularTracks);
   const fresh = uniqueById(freshTracks).filter((track) => !popular.some((item) => item.id === track.id));
@@ -338,6 +343,10 @@ export async function loadYouTubeMusicHome(
   };
 
   if (!tracks.length && !albums.length) {
+    const failures = [popularResult, freshResult, playlistResult]
+      .filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    const firstError = failures[0]?.reason;
+    if (firstError instanceof Error) throw new YouTubeMusicError(firstError.message);
     throw new YouTubeMusicError('YouTube müzik kataloğu şu anda boş döndü.');
   }
   homeSearchCache.set('home', { expiresAt: Date.now() + HOME_CACHE_TTL_MS, value });
