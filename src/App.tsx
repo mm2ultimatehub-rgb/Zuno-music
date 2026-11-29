@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { AppLauncher } from '@capacitor/app-launcher';
 import { ArtworkImage } from './components/ArtworkImage';
 import {
   CheckCircle2,
@@ -1452,7 +1453,26 @@ export default function App() {
   const handleDownloadTrack = useCallback(
     async (track: Track) => {
       if (track.provider === 'youtube-music') {
-        showToast('YouTube içerikleri ZUNO üzerinden indirilemez. Çevrimdışı dinleme için YouTube Music uygulamasını kullan.');
+        const videoId = track.providerTrackId;
+        if (!videoId) {
+          showToast('Bu YouTube parçasının bağlantısı bulunamadı.');
+          return;
+        }
+
+        const youtubeMusicUrl = 'https://music.youtube.com/watch?v=' + encodeURIComponent(videoId);
+        try {
+          if (Capacitor.isNativePlatform()) {
+            const result = await AppLauncher.openUrl({ url: youtubeMusicUrl });
+            if (!result.completed) {
+              window.open(youtubeMusicUrl, '_blank', 'noopener,noreferrer');
+            }
+          } else {
+            window.open(youtubeMusicUrl, '_blank', 'noopener,noreferrer');
+          }
+          showToast('YouTube Music açıldı. Çevrim dışı indirme YouTube Music içinde yapılır; dosya ZUNO’ya aktarılmaz.');
+        } catch {
+          showToast('YouTube Music bağlantısı açılamadı. Yeniden dene.');
+        }
         return;
       }
       const existing = downloads.find((item) => item.trackId === track.id);
