@@ -146,14 +146,14 @@ gradle = gradle.replace(
 
 // Kotlin compilation is supplied by AGP 9 built-in Kotlin support.
 
-const resolverCommit = 'f5fd8ee448b139cfa7bfe64f045ba2ac17369a08';
+const resolverCommit = '6aa25ae22ed40db52fa235000db358fb85234d51';
 const resolverSourceDirectory = path.resolve('android/.zuno-obfuscator-source');
 const resolverModuleDirectory = path.resolve('android/zuno-obfuscator');
 fs.rmSync(resolverSourceDirectory, { recursive: true, force: true });
 fs.rmSync(resolverModuleDirectory, { recursive: true, force: true });
 execFileSync('git', [
   'clone', '--quiet', '--no-checkout', '--filter=blob:none',
-  'https://github.com/mm2ultimatehub-rgb/ZUNO-Obfuscator.git',
+  'https://github.com/rukamori/morideobfuscator.git',
   resolverSourceDirectory,
 ], { stdio: 'inherit' });
 execFileSync('git', [
@@ -162,6 +162,94 @@ execFileSync('git', [
 execFileSync('git', [
   '-C', resolverSourceDirectory, 'checkout', '--quiet', '--detach', resolverCommit,
 ], { stdio: 'inherit' });
+
+// Build a small, pinned YouTube.js client fallback into the Android QuickJS
+// bundle. Some videos expose no direct audio format to one client while a
+// different first-party client still returns a supported audio stream.
+const resolverJavascriptDirectory = path.join(resolverSourceDirectory, 'javascript');
+const resolverEntryPath = path.join(resolverJavascriptDirectory, 'src/index.js');
+let resolverEntry = fs.readFileSync(resolverEntryPath, 'utf8');
+const originalClientDeclaration = `const ANONYMOUS_CLIENT = "MWEB";
+const ANONYMOUS_DIRECT_CLIENT = "VISIONOS";`;
+const fallbackClientDeclaration = `const ANONYMOUS_CLIENTS = [
+  "MWEB",
+  "VISIONOS",
+  "ANDROID_MUSIC",
+  "ANDROID_VR",
+  "WEB",
+  "iOS",
+];`;
+if (!resolverEntry.includes(originalClientDeclaration)) {
+  throw new Error('Pinned YouTube resolver client declaration changed; update the Android fallback patch.');
+}
+resolverEntry = resolverEntry.replace(originalClientDeclaration, fallbackClientDeclaration);
+
+const originalClientSelection = `    const authenticated = Boolean(normalizedString(request.cookie));
+    const clients = authenticated
+      ? [AUTHENTICATED_CLIENT]
+      : [ANONYMOUS_CLIENT, ANONYMOUS_DIRECT_CLIENT];`;
+const fallbackClientSelection = `    const authenticated = Boolean(normalizedString(request.cookie));
+    const clients = authenticated ? [AUTHENTICATED_CLIENT] : ANONYMOUS_CLIENTS;`;
+if (!resolverEntry.includes(originalClientSelection)) {
+  throw new Error('Pinned YouTube resolver client selection changed; update the Android fallback patch.');
+}
+resolverEntry = resolverEntry.replace(originalClientSelection, fallbackClientSelection);
+
+const originalResolveHelper = `async function resolveWithClients(youtube, request, clients) {
+  let primaryFailure;
+  for (const client of clients) {
+    try {
+      return await resolveWithClient(youtube, request, client);
+    } catch (error) {
+      if (!primaryFailure) {
+        if (failureKind(error) !== "NO_FORMAT") throw error;
+        primaryFailure = error;
+        continue;
+      }
+      if (TRANSIENT_FAILURE_KINDS.has(failureKind(error))) throw error;
+      primaryFailure.message = \`\${primaryFailure.message}; \${client}: \${failureMessage(error)}\`;
+      if (failureKind(error) !== "NO_FORMAT") break;
+    }
+  }
+  throw primaryFailure;
+}`;
+const fallbackResolveHelper = `async function resolveWithClients(youtube, request, clients) {
+  let primaryFailure;
+  for (const client of clients) {
+    try {
+      return await resolveWithClient(youtube, request, client);
+    } catch (error) {
+      const kind = failureKind(error);
+      const httpStatus = httpStatusOf(error);
+      const retryableHttp = kind === "HTTP" && [400, 403, 429, 500, 503].includes(httpStatus);
+      const retryable = kind === "NO_FORMAT" || kind === "DECIPHER" || retryableHttp;
+      if (!retryable) throw error;
+      if (!primaryFailure) {
+        primaryFailure = error;
+      } else {
+        primaryFailure.message = String(primaryFailure.message || "YouTube audio stream unavailable")
+          + "; " + client + ": " + failureMessage(error);
+      }
+    }
+  }
+  if (primaryFailure) throw primaryFailure;
+  throw new Error("No compatible YouTube audio client is available.");
+}`;
+if (!resolverEntry.includes(originalResolveHelper)) {
+  throw new Error('Pinned YouTube client fallback helper changed; update the Android fallback patch.');
+}
+resolverEntry = resolverEntry.replace(originalResolveHelper, fallbackResolveHelper);
+fs.writeFileSync(resolverEntryPath, resolverEntry);
+
+// Regenerate the bundled asset consumed by the Android QuickJS worker.
+execFileSync('npm', ['ci', '--no-audit', '--no-fund'], {
+  cwd: resolverJavascriptDirectory,
+  stdio: 'inherit',
+});
+execFileSync('npm', ['run', 'bundle'], {
+  cwd: resolverJavascriptDirectory,
+  stdio: 'inherit',
+});
 
 fs.cpSync(
   path.join(resolverSourceDirectory, 'src/main'),
