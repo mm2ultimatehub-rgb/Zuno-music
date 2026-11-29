@@ -38,7 +38,7 @@ const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
 rootGradle = rootGradle.replace(
   /com\.android\.tools\.build:gradle:[0-9.]+/,
-  'com.android.tools.build:gradle:9.5.1',
+  'com.android.tools.build:gradle:9.6.0',
 );
 
 // AGP 9.5 provides built-in Kotlin support; no external Kotlin plugin is applied.
@@ -49,7 +49,7 @@ const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrappe
 let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
 wrapperProperties = wrapperProperties.replace(
   /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/,
-  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip',
+  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.8.2-bin.zip',
 );
 fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
 
