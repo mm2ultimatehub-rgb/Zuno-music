@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const appGradlePath = path.resolve('android/app/build.gradle');
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
@@ -39,6 +40,20 @@ rootGradle = rootGradle.replace(
   /com\.android\.tools\.build:gradle:[0-9.]+/,
   'com.android.tools.build:gradle:9.5.1',
 );
+
+const rootBuildscript = locateBlock(rootGradle, /buildscript\\s*\\{/);
+const rootBuildscriptDependencies = rootBuildscript
+  ? locateBlock(rootGradle, /dependencies\\s*\\{/, rootBuildscript.open + 1)
+  : null;
+if (!rootGradle.includes('kotlin-gradle-plugin')) {
+  if (!rootBuildscriptDependencies) {
+    throw new Error('Could not find the root Gradle buildscript dependencies for the native Kotlin resolver.');
+  }
+  rootGradle = rootGradle.slice(0, rootBuildscriptDependencies.close)
+    + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\\n"
+    + rootGradle.slice(rootBuildscriptDependencies.close);
+}
+
 fs.writeFileSync(rootGradlePath, rootGradle);
 
 const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrapper.properties');
@@ -113,6 +128,103 @@ gradle = gradle.replace(
   /getDefaultProguardFile\(\s*['"]proguard-android\.txt['"]\s*\)/g,
   "getDefaultProguardFile('proguard-android-optimize.txt')",
 );
+
+
+const kotlinPluginsBlock = locateBlock(gradle, /plugins\\s*\\{/);
+if (!gradle.includes("org.jetbrains.kotlin.android")) {
+  if (kotlinPluginsBlock) {
+    gradle = gradle.slice(0, kotlinPluginsBlock.close + 1)
+      + "\\n\\napply plugin: 'org.jetbrains.kotlin.android'\\n"
+      + gradle.slice(kotlinPluginsBlock.close + 1);
+  } else if (gradle.includes("apply plugin: 'com.android.application'")) {
+    gradle = gradle.replace(
+      "apply plugin: 'com.android.application'",
+      "apply plugin: 'com.android.application'\\napply plugin: 'org.jetbrains.kotlin.android'",
+    );
+  } else {
+    throw new Error('Could not apply the Kotlin Android plugin to the generated app.');
+  }
+}
+
+const resolverCommit = 'f5fd8ee448b139cfa7bfe64f045ba2ac17369a08';
+const resolverSourceDirectory = path.resolve('android/.zuno-obfuscator-source');
+const resolverModuleDirectory = path.resolve('android/zuno-obfuscator');
+fs.rmSync(resolverSourceDirectory, { recursive: true, force: true });
+fs.rmSync(resolverModuleDirectory, { recursive: true, force: true });
+execFileSync('git', [
+  'clone', '--quiet', '--no-checkout', '--filter=blob:none',
+  'https://github.com/mm2ultimatehub-rgb/ZUNO-Obfuscator.git',
+  resolverSourceDirectory,
+], { stdio: 'inherit' });
+execFileSync('git', [
+  '-C', resolverSourceDirectory, 'fetch', '--quiet', '--depth=1', 'origin', resolverCommit,
+], { stdio: 'inherit' });
+execFileSync('git', [
+  '-C', resolverSourceDirectory, 'checkout', '--quiet', '--detach', resolverCommit,
+], { stdio: 'inherit' });
+
+fs.cpSync(
+  path.join(resolverSourceDirectory, 'src/main'),
+  path.join(resolverModuleDirectory, 'src/main'),
+  { recursive: true },
+);
+fs.copyFileSync(
+  path.join(resolverSourceDirectory, 'LICENSE'),
+  path.join(resolverModuleDirectory, 'LICENSE'),
+);
+fs.writeFileSync(path.join(resolverModuleDirectory, 'build.gradle'), `apply plugin: 'com.android.library'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+android {
+    namespace 'moe.rukamori.archivetune.morideobfuscator'
+    compileSdkVersion 37
+
+    defaultConfig {
+        minSdkVersion 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+
+    kotlinOptions {
+        jvmTarget = '21'
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
+    implementation 'com.squareup.okhttp3:okhttp:5.5.1'
+    implementation 'io.github.dokar3:quickjs-kt:1.0.18'
+}
+`);
+
+const resolverDependenciesBlock = locateBlock(gradle, /\\bdependencies\\s*\\{/);
+if (!resolverDependenciesBlock) {
+  throw new Error('Could not locate app dependencies for the native YouTube resolver.');
+}
+if (!gradle.includes("project(':zuno-obfuscator')")) {
+  gradle = gradle.slice(0, resolverDependenciesBlock.close)
+    + "\\n    implementation project(':zuno-obfuscator')\\n"
+    + gradle.slice(resolverDependenciesBlock.close);
+}
+
+const settingsCandidates = [
+  path.resolve('android/settings.gradle'),
+  path.resolve('android/settings.gradle.kts'),
+];
+const settingsPath = settingsCandidates.find((candidate) => fs.existsSync(candidate));
+if (!settingsPath) throw new Error('Could not locate Android settings.gradle for the native resolver module.');
+let settings = fs.readFileSync(settingsPath, 'utf8');
+if (!settings.includes('zuno-obfuscator')) {
+  if (settingsPath.endsWith('.kts')) {
+    settings += "\\ninclude(\":zuno-obfuscator\")\\nproject(\":zuno-obfuscator\").projectDir = file(\\"zuno-obfuscator\\")\\n";
+  } else {
+    settings += "\\ninclude ':zuno-obfuscator'\\nproject(':zuno-obfuscator').projectDir = file('zuno-obfuscator')\\n";
+  }
+  fs.writeFileSync(settingsPath, settings);
+}
 
 fs.writeFileSync(appGradlePath, gradle);
 
@@ -225,6 +337,17 @@ const nativeJavaTemplateFiles = [
   'ZunoDownloadService.java',
 ];
 for (const filename of nativeJavaTemplateFiles) {
+  const templatePath = path.join(nativeJavaTemplateDirectory, filename);
+  if (!fs.existsSync(templatePath)) {
+    throw new Error(`Native playback source is missing: ${templatePath}`);
+  }
+  const renderedSource = fs.readFileSync(templatePath, 'utf8')
+    .replaceAll('__APP_ID__', appId);
+  fs.writeFileSync(path.join(nativePackagePath, filename), renderedSource);
+}
+
+const nativeKotlinTemplateFiles = ['ZunoYoutubeResolver.kt'];
+for (const filename of nativeKotlinTemplateFiles) {
   const templatePath = path.join(nativeJavaTemplateDirectory, filename);
   if (!fs.existsSync(templatePath)) {
     throw new Error(`Native playback source is missing: ${templatePath}`);
