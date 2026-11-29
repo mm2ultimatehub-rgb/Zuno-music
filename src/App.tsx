@@ -1198,7 +1198,7 @@ export default function App() {
             void zunoNativePlayback.stop().catch(() => undefined);
             if (failedTrack?.provider === 'youtube-music') {
               setSelectedYoutubeVideo(youtubeVideoFromTrack(failedTrack));
-              showToast(startupReason + ' Resmî YouTube oynatıcısı yedek olarak açılıyor.');
+              showToast(startupReason + ' Resmî YouTube oynatıcısı açılıyor.');
             } else {
               showToast(startupReason);
             }
@@ -1229,7 +1229,7 @@ export default function App() {
               setActiveTrackId('');
               nativePlaybackStartedAtRef.current = 0;
               void zunoNativePlayback.stop().catch(() => undefined);
-              showToast('Android medya servisi ön plan durumuna geçemedi. Resmî YouTube oynatıcısı yedek olarak açılıyor.');
+              showToast('Android medya servisi ön plan durumuna geçemedi. Resmî YouTube oynatıcısı açılıyor.');
               const fallbackTrack = allTracks.find((item) => item.id === activeTrackId);
               if (fallbackTrack?.provider === 'youtube-music') {
                 setSelectedYoutubeVideo(youtubeVideoFromTrack(fallbackTrack));
@@ -1249,8 +1249,8 @@ export default function App() {
               setSelectedYoutubeVideo(youtubeVideoFromTrack(failedTrack));
               showToast(
                 isAndroidNativePlayback()
-                  ? `Doğrudan ses akışı başarısız oldu. Resmî YouTube oynatıcısı yedek olarak açılıyor. ${state.errorMessage}`
-                  : `Ses akışı başarısız oldu. Resmî YouTube oynatıcısı açılıyor. ${state.errorMessage}`
+                  ? `YouTube oynatma servisi hata verdi. Resmî oynatıcı açılıyor. ${state.errorMessage}`
+                  : `YouTube oynatma servisi hata verdi. Resmî oynatıcı açılıyor. ${state.errorMessage}`
               );
             } else {
               showToast(`Yerel oynatma başarısız oldu: ${state.errorMessage}`);
