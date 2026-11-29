@@ -41,16 +41,16 @@ rootGradle = rootGradle.replace(
   'com.android.tools.build:gradle:9.5.1',
 );
 
-const rootBuildscript = locateBlock(rootGradle, /buildscript\\s*\\{/);
+const rootBuildscript = locateBlock(rootGradle, /buildscript\s*\{/);
 const rootBuildscriptDependencies = rootBuildscript
-  ? locateBlock(rootGradle, /dependencies\\s*\\{/, rootBuildscript.open + 1)
+  ? locateBlock(rootGradle, /dependencies\s*\{/, rootBuildscript.open + 1)
   : null;
 if (!rootGradle.includes('kotlin-gradle-plugin')) {
   if (!rootBuildscriptDependencies) {
     throw new Error('Could not find the root Gradle buildscript dependencies for the native Kotlin resolver.');
   }
   rootGradle = rootGradle.slice(0, rootBuildscriptDependencies.close)
-    + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\\n"
+    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\n"
     + rootGradle.slice(rootBuildscriptDependencies.close);
 }
 
@@ -130,16 +130,16 @@ gradle = gradle.replace(
 );
 
 
-const kotlinPluginsBlock = locateBlock(gradle, /plugins\\s*\\{/);
+const kotlinPluginsBlock = locateBlock(gradle, /plugins\s*\{/);
 if (!gradle.includes("org.jetbrains.kotlin.android")) {
   if (kotlinPluginsBlock) {
     gradle = gradle.slice(0, kotlinPluginsBlock.close + 1)
-      + "\\n\\napply plugin: 'org.jetbrains.kotlin.android'\\n"
+      + "\n\napply plugin: 'org.jetbrains.kotlin.android'\n"
       + gradle.slice(kotlinPluginsBlock.close + 1);
   } else if (gradle.includes("apply plugin: 'com.android.application'")) {
     gradle = gradle.replace(
       "apply plugin: 'com.android.application'",
-      "apply plugin: 'com.android.application'\\napply plugin: 'org.jetbrains.kotlin.android'",
+      "apply plugin: 'com.android.application'\napply plugin: 'org.jetbrains.kotlin.android'",
     );
   } else {
     throw new Error('Could not apply the Kotlin Android plugin to the generated app.');
@@ -200,13 +200,13 @@ dependencies {
 }
 `);
 
-const resolverDependenciesBlock = locateBlock(gradle, /\\bdependencies\\s*\\{/);
+const resolverDependenciesBlock = locateBlock(gradle, /\bdependencies\s*\{/);
 if (!resolverDependenciesBlock) {
   throw new Error('Could not locate app dependencies for the native YouTube resolver.');
 }
 if (!gradle.includes("project(':zuno-obfuscator')")) {
   gradle = gradle.slice(0, resolverDependenciesBlock.close)
-    + "\\n    implementation project(':zuno-obfuscator')\\n"
+    + "\n    implementation project(':zuno-obfuscator')\n"
     + gradle.slice(resolverDependenciesBlock.close);
 }
 
@@ -219,9 +219,9 @@ if (!settingsPath) throw new Error('Could not locate Android settings.gradle for
 let settings = fs.readFileSync(settingsPath, 'utf8');
 if (!settings.includes('zuno-obfuscator')) {
   if (settingsPath.endsWith('.kts')) {
-    settings += "\\ninclude(\":zuno-obfuscator\")\\nproject(\":zuno-obfuscator\").projectDir = file(\\"zuno-obfuscator\\")\\n";
+    settings += "\ninclude(\":zuno-obfuscator\")\nproject(\":zuno-obfuscator\").projectDir = file(\"zuno-obfuscator\")\n";
   } else {
-    settings += "\\ninclude ':zuno-obfuscator'\\nproject(':zuno-obfuscator').projectDir = file('zuno-obfuscator')\\n";
+    settings += "\ninclude ':zuno-obfuscator'\nproject(':zuno-obfuscator').projectDir = file('zuno-obfuscator')\n";
   }
   fs.writeFileSync(settingsPath, settings);
 }
