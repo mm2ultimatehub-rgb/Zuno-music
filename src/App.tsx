@@ -738,7 +738,10 @@ export default function App() {
   // Home loads YouTube Music's real personalised home feed, then supplements it
   // with public popular/new-music shelves so the first screen has a useful catalogue.
   useEffect(() => {
-    if (activeTab !== 'home' || youtubeMusicTracks.length > 0) return;
+    // Do not confuse Discover search results with a completed Home catalog.
+    // If the first load was cancelled or the user searched before returning
+    // Home, still fetch the real home shelves when the Home tab becomes active.
+    if (activeTab !== 'home' || youtubeMusicHomeSections.length > 0) return;
     const controller = new AbortController();
     setYoutubeMusicLoading(true);
     setYoutubeMusicError(null);
@@ -767,7 +770,7 @@ export default function App() {
       window.clearTimeout(homeLoadTimer);
       controller.abort();
     };
-  }, [activeTab, youtubeMusicTracks.length]);
+  }, [activeTab, youtubeMusicHomeSections.length]);
 
   // Search the same YouTube Music catalogue used by Zuno, only after the user submits a query.
   useEffect(() => {
