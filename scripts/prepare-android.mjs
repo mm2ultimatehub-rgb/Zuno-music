@@ -217,7 +217,7 @@ const fallbackResolveFlow = `    const authenticated = Boolean(normalizedString(
       const message = primaryFailure
         ? failureMessage(primaryFailure, "YouTube did not return a playable audio stream")
         : "YouTube did not return a playable audio stream";
-      throw new Error(`Audio stream unavailable after trying compatible YouTube clients: ${message}`);
+      throw new Error("Audio stream unavailable after trying compatible YouTube clients: " + message);
     }`;
 if (!resolverEntry.includes(originalResolveFlow)) {
   throw new Error('Pinned YouTube resolver flow changed; update the Android client fallback patch.');
