@@ -71,16 +71,19 @@ public final class ZunoPlaybackPlugin extends Plugin {
 
     private DownloadRequest buildDownloadRequest(JSONObject track, JSONObject stream) throws Exception {
         String id = track.optString("id", "").trim();
-        String videoId = track.optString("providerTrackId", "").trim();
         String url = stream.optString("url", "").trim();
         Uri uri = Uri.parse(url);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        boolean authorizedAudiusDownload =
+            "audius".equals(track.optString("provider")) &&
+            track.optBoolean("downloadable", false) &&
+            (host.equals("api.audius.co") || host.equals("discoveryprovider.audius.co"));
         if (!id.matches("[A-Za-z0-9._:-]{1,180}") ||
-            !videoId.matches("[A-Za-z0-9_-]{11}") ||
-            !"youtube-music".equals(track.optString("provider")) ||
-            !"https".equalsIgnoreCase(uri.getScheme()) ||
-            !(host.equals("googlevideo.com") || host.endsWith(".googlevideo.com"))) {
-            throw new IllegalArgumentException("A valid YouTube Music track and HTTPS audio stream are required.");
+            !authorizedAudiusDownload ||
+            !"https".equalsIgnoreCase(uri.getScheme())) {
+            throw new IllegalArgumentException(
+                "Only tracks explicitly marked downloadable by Audius can be saved offline."
+            );
         }
 
         JSONObject payload = new JSONObject()
