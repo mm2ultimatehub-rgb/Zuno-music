@@ -659,7 +659,9 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
                 onTrigger={onDownload}
                 accentColor={activeAccent}
                 shapeId={knobShape}
-                ariaLabel={`${track.title} indir`}
+                ariaLabel={track.provider === 'youtube-music' ? `${track.title} · YouTube Music'te indir` : `${track.title} indir`}
+                disabled={track.provider === 'youtube-music'}
+                disabledLabel="YouTube Music"
               />
             </div>
           </div>
