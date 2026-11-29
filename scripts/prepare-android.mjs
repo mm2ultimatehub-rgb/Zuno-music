@@ -41,16 +41,16 @@ rootGradle = rootGradle.replace(
   'com.android.tools.build:gradle:9.5.1',
 );
 
-const rootBuildscript = locateBlock(rootGradle, /buildscript\\s*\\{/);
+const rootBuildscript = locateBlock(rootGradle, /buildscript\s*\{/);
 const rootBuildscriptDependencies = rootBuildscript
-  ? locateBlock(rootGradle, /dependencies\\s*\\{/, rootBuildscript.open + 1)
+  ? locateBlock(rootGradle, /dependencies\s*\{/, rootBuildscript.open + 1)
   : null;
 if (!rootBuildscriptDependencies) {
   throw new Error('Could not find the root Gradle buildscript dependencies for built-in Kotlin.');
 }
 if (!rootGradle.includes('kotlin-gradle-plugin:2.4.21')) {
   rootGradle = rootGradle.slice(0, rootBuildscriptDependencies.close)
-    + "\\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\\n"
+    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\n"
     + rootGradle.slice(rootBuildscriptDependencies.close);
 }
 
