@@ -2280,7 +2280,7 @@ export default function App() {
 
       <YouTubePlayerModal
         video={selectedYoutubeVideo}
-        onPlaybackStateChange={(playing) => setIsPlaying(playing)}
+        onPlaybackStateChange={setIsPlaying}
         onStop={() => {
           ++youtubePlaybackRequestRef.current;
           setSelectedYoutubeVideo(null);
