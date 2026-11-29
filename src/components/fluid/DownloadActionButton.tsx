@@ -20,6 +20,8 @@ interface DownloadActionButtonProps {
   shapeId?: FluidShapeId;
   ariaLabel: string;
   compact?: boolean;
+  disabled?: boolean;
+  disabledLabel?: string;
 }
 
 export const DownloadActionButton: React.FC<DownloadActionButtonProps> = ({
@@ -30,13 +32,15 @@ export const DownloadActionButton: React.FC<DownloadActionButtonProps> = ({
   shapeId = 'burst',
   ariaLabel,
   compact = false,
+  disabled = false,
+  disabledLabel = 'Kullanılamaz',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const w = compact ? 92 : 116;
   const h = compact ? 36 : 42;
 
-  const propsRef = useRef({ status, progress, accentColor, shapeId, w, h });
-  propsRef.current = { status, progress, accentColor, shapeId, w, h };
+  const propsRef = useRef({ status, progress, accentColor, shapeId, w, h, disabled, disabledLabel });
+  propsRef.current = { status, progress, accentColor, shapeId, w, h, disabled, disabledLabel };
 
   const animRef = useRef({
     press: 0,
@@ -118,7 +122,15 @@ export const DownloadActionButton: React.FC<DownloadActionButtonProps> = ({
       const accent = rgbCss(rgb, 1);
       const dark = rgbCss(darkRgb, 1);
 
-      if (!cfg.status || cfg.status === 'error') {
+      if (cfg.disabled) {
+        ctx.fillStyle = 'rgba(132, 136, 153, 0.2)';
+        ctx.fill(pillPath(cx, cy, cfg.w, bh));
+        ctx.font = `600 ${compact ? 9 : 10}px "DM Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(225, 226, 235, 0.62)';
+        ctx.fillText(cfg.disabledLabel.slice(0, 22), cx, cy + 0.5);
+      } else if (!cfg.status || cfg.status === 'error') {
         const sc = 1 - 0.04 * anim.press;
         ctx.fillStyle = cfg.status === 'error' ? 'rgba(248, 113, 113, 0.92)' : accent;
         ctx.fill(pillPath(cx, cy, cfg.w * sc, bh * sc));
@@ -192,7 +204,8 @@ export const DownloadActionButton: React.FC<DownloadActionButtonProps> = ({
     <button
       type="button"
       aria-label={ariaLabel}
-      aria-busy={status === 'downloading' || status === 'queued'}
+      aria-busy={!disabled && (status === 'downloading' || status === 'queued')}
+      disabled={disabled}
       onClick={onTrigger}
       onPointerDown={() => {
         animRef.current.pt = 1;
@@ -204,7 +217,7 @@ export const DownloadActionButton: React.FC<DownloadActionButtonProps> = ({
         animRef.current.pt = 0;
       }}
       style={{ width: w, height: h }}
-      className="relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2"
+      className="relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed"
     >
       <canvas ref={canvasRef} style={{ width: w, height: h }} className="block" />
     </button>
