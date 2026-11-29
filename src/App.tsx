@@ -39,7 +39,7 @@ import {
 import { formatDuration, getNextTrackId } from './utils/zunoLogic';
 import { zunoAudioEngine } from './utils/audioEngine';
 import { createAudioId, deleteAudioFile, fetchAudioBlob, listAudioFiles, readAudioDuration, saveAudioFile } from './utils/localAudioLibrary';
-import { loadYouTubeMusicHome, resolveYouTubeMusicAudioStream, searchYouTubeMusic, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
+import { loadYouTubeMusicHome, searchYouTubeMusic, youtubeVideoFromAlbum, youtubeVideoFromTrack, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
 import {
   isAndroidNativePlayback,
   zunoNativePlayback,
@@ -778,7 +778,12 @@ export default function App() {
     setYoutubeMusicLoading(true);
     setYoutubeMusicError(null);
     const timer = window.setTimeout(() => {
-      void searchYouTubeMusic(query, { signal: controller.signal })
+      const kind = searchCategory === 'albums' || searchCategory === 'playlists'
+        ? 'playlist'
+        : searchCategory === 'artists'
+          ? 'channel'
+          : 'video';
+      void searchYouTubeMusic(query, { signal: controller.signal, kind })
         .then((results) => {
           if (controller.signal.aborted) return;
           setYoutubeMusicTracks((previous) => mergeCatalogItems(results.tracks, previous));
@@ -802,7 +807,7 @@ export default function App() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [activeTab, youtubeSearchQuery, externalSearchRevision]);
+  }, [activeTab, youtubeSearchQuery, searchCategory, externalSearchRevision]);
 
   // Restore imported audio and completed offline downloads from persistent IndexedDB storage.
   useEffect(() => {
@@ -886,7 +891,7 @@ export default function App() {
 
   const startYouTubeMusicTrack = useCallback(
     async (track: Track, contextIds?: string[], isRecovery = false) => {
-      const requestId = ++youtubePlaybackRequestRef.current;
+      ++youtubePlaybackRequestRef.current;
       if (!isRecovery) nativePlaybackRecoveryAttemptsRef.current.delete(track.id);
       nativeForegroundWarningTrackRef.current = '';
       nativePlaybackStartedAtRef.current = 0;
@@ -910,111 +915,15 @@ export default function App() {
       if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
       zunoAudioEngine.pause();
       setNativePlaybackActive(false);
-      setSelectedYoutubeVideo(null);
       setActiveTrackId(track.id);
       setCurrentTimeSec(0);
       setIsPlaying(false);
       setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
-      showToast(
-        isAndroidNativePlayback() && track.offlineCached
-          ? 'Çevrimdışı parça hazırlanıyor…'
-          : 'YouTube Music ses akışı hazırlanıyor…'
-      );
 
-      // Android uses the native resolver only. The browser youtubei.js
-      // decipher fallback relies on dynamic player-script evaluation and can
-      // destabilize Android WebView; a native failure is reported to the UI.
-      const resolveStream = async (videoId: string) => {
-        if (isAndroidNativePlayback()) {
-          return zunoNativePlayback.resolveAudio({ videoId });
-        }
-        return resolveYouTubeMusicAudioStream(videoId);
-      };
-
-      const toNativeTrack = (
-        item: Track,
-        stream: Awaited<ReturnType<typeof resolveStream>>
-      ) => ({
-        id: item.id,
-        url: stream.url,
-        title: item.title,
-        artist: item.artist,
-        album: item.album,
-        artworkUrl: item.coverUrl,
-        userAgent: stream.userAgent,
-        requestHeaders: stream.requestHeaders,
-      });
-
-      try {
-        const offlineStreamForTrack = (item: Track) => ({
-          // Media3 reads this URI from its completed cache entry using item.id
-          // as the custom cache key; it does not need a network response.
-          url: item.audioUrl || `https://offline.zuno.invalid/${encodeURIComponent(item.id)}`,
-          mimeType: 'audio/mp4',
-          bitrate: 0,
-          userAgent: 'ZUNO Music Android',
-          requestHeaders: {},
-          expiresAtMs: Number.MAX_SAFE_INTEGER,
-        });
-        const stream = isAndroidNativePlayback() && track.offlineCached
-          ? offlineStreamForTrack(track)
-          : await resolveStream(track.providerTrackId || '');
-        if (requestId !== youtubePlaybackRequestRef.current) return;
-
-        if (isAndroidNativePlayback()) {
-          const nativeTrack = toNativeTrack(track, stream);
-          await zunoNativePlayback.play(nativeTrack);
-          if (requestId !== youtubePlaybackRequestRef.current) {
-            await zunoNativePlayback.stop().catch(() => undefined);
-            return;
-          }
-
-          setNativePlaybackActive(true);
-          setIsPlaying(true);
-          nativePlaybackStartedAtRef.current = Date.now();
-
-          // Resolve only the next item, after the current item has started.
-          // Large eager preloads can run several YouTube player resolutions for
-          // one tap and put unnecessary pressure on Android WebView and memory.
-          const nextTrack = orderedQueue[1];
-          if (nextTrack?.providerTrackId) {
-            void (async () => {
-              const nextStream = nextTrack.offlineCached
-                ? offlineStreamForTrack(nextTrack)
-                : await resolveStream(nextTrack.providerTrackId as string);
-              if (requestId !== youtubePlaybackRequestRef.current) return;
-              await zunoNativePlayback.setQueue({
-                tracks: [nativeTrack, toNativeTrack(nextTrack, nextStream)],
-                startIndex: 0,
-              });
-            })().catch((error: unknown) => {
-              const message = error instanceof Error ? error.message : 'Sonraki parça hazırlanamadı.';
-              showToast('Şarkı çalıyor; sonraki parça henüz hazırlanamadı: ' + message);
-            });
-          }
-        } else {
-          const playableTrack: Track = {
-            ...track,
-            audioUrl: stream.url,
-            audioObjectUrl: undefined,
-          };
-          const started = zunoAudioEngine.startTrack(playableTrack, 0, (error) => {
-            setIsPlaying(false);
-            showToast('YouTube Music ses akışı kesildi: ' + error.message);
-          });
-          setIsPlaying(started);
-          if (!started) throw new Error('Bu cihazda ses oynatma başlatılamadı.');
-        }
-
-        showToast('Çalıyor: ' + track.title);
-      } catch (error) {
-        if (requestId !== youtubePlaybackRequestRef.current) return;
-        setNativePlaybackActive(false);
-        setIsPlaying(false);
-        nativePlaybackStartedAtRef.current = 0;
-        const message = error instanceof Error ? error.message : 'Bilinmeyen oynatma hatası';
-        showToast('YouTube Music oynatılamadı: ' + message);
-      }
+      // YouTube audiovisual content must stay inside its visible, official
+      // embedded player. Do not extract a separate audio URL or background stream.
+      setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
+      showToast('YouTube resmî oynatıcısı açılıyor: ' + track.title);
     },
     [allTracks, nativePlaybackActive, showToast, youtubeMusicTracks]
   );
@@ -1472,49 +1381,7 @@ export default function App() {
         return;
       }
       if (track.provider === 'youtube-music') {
-        if (!isAndroidNativePlayback()) {
-          showToast('YouTube çevrimdışı indirmeleri şu anda Android uygulamasında kullanılabilir.');
-          return;
-        }
-
-        const videoId = track.providerTrackId || '';
-        if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-          showToast('Bu YouTube parçasının video kimliği geçersiz.');
-          return;
-        }
-
-        const downloadId = track.id;
-        const initialItem: DownloadItem = {
-          id: downloadId,
-          trackId: track.id,
-          status: 'queued',
-          progress: 0,
-          downloadedMb: 0,
-          totalMb: 0,
-          addedAt: Date.now(),
-        };
-        setDownloads((previous) => [
-          initialItem,
-          ...previous.filter((item) => item.trackId !== track.id),
-        ]);
-        showToast('YouTube ses bağlantısı hazırlanıyor: ' + track.title);
-
-        try {
-          // Resolve on-device so the native downloader receives the exact headers
-          // and a fresh, short-lived Google Video audio URL.
-          const stream = await zunoNativePlayback.resolveAudio({ videoId });
-          if (stream.expiresAtMs && stream.expiresAtMs <= Date.now() + 10_000) {
-            throw new Error('YouTube ses bağlantısının süresi dolmak üzere; yeniden deneyin.');
-          }
-          await zunoNativePlayback.downloadTrack({ track, stream });
-          showToast('İndirme kuyruğa eklendi: ' + track.title);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'YouTube parçası indirilemedi.';
-          setDownloads((previous) => previous.map((item) => item.id === downloadId
-            ? { ...item, status: 'error', errorMessage: message }
-            : item));
-          showToast(track.title + ' indirilemedi: ' + message);
-        }
+        showToast('YouTube videoları ZUNO içinde ses dosyasına dönüştürülüp indirilemez. Çevrimdışı indirme için YouTube Music’in resmî özelliğini kullan; ZUNO ise izinli ses dosyalarını kaydedebilir.');
         return;
       }
 
@@ -1941,11 +1808,20 @@ export default function App() {
                 catalogSections={youtubeMusicHomeSections}
                 tracks={allTracks}
                 albums={libraryAlbums}
+                artists={youtubeMusicArtists}
                 recentTrackIds={recentIds}
                 activeTrack={activeTrack}
                 isPlaying={isPlaying}
                 onPlayTrack={handlePlayTrack}
-                onOpenAlbum={(album) => setSelectedAlbum(album)}
+                onOpenAlbum={(album) => {
+                  if (album.playlistId) {
+                    setSelectedAlbum(null);
+                    setSelectedYoutubeVideo(youtubeVideoFromAlbum(album));
+                    setIsPlaying(false);
+                  } else {
+                    setSelectedAlbum(album);
+                  }
+                }}
                 onOpenDiscover={() => setActiveTab('discover')}
                 accentColor={settings.accentColor}
                 darkMode={darkMode}
@@ -2417,8 +2293,9 @@ export default function App() {
           setCurrentTimeSec(0);
           setIsPlaying(false);
         }}
-        onPrevious={() => handleSkip('prev')}
-        onNext={() => handleSkip('next')}
+        onPrevious={selectedYoutubeVideo?.playlistId ? undefined : () => handleSkip('prev')}
+        onNext={selectedYoutubeVideo?.playlistId ? undefined : () => handleSkip('next')}
+        onPlaybackStateChange={(playing) => setIsPlaying(playing)}
       />
       {/* Album Detail Sheet/Modal */}
       <AlbumModal
