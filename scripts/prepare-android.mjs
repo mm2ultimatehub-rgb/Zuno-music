@@ -207,7 +207,7 @@ const originalResolveHelper = `async function resolveWithClients(youtube, reques
         continue;
       }
       if (TRANSIENT_FAILURE_KINDS.has(failureKind(error))) throw error;
-      primaryFailure.message = \`${primaryFailure.message}; ${client}: ${failureMessage(error)}\`;
+      primaryFailure.message = \`\${primaryFailure.message}; \${client}: \${failureMessage(error)}\`;
       if (failureKind(error) !== "NO_FORMAT") break;
     }
   }
