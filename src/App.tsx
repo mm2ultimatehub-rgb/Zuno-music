@@ -1807,7 +1807,7 @@ export default function App() {
               <HomeView
                 catalogSections={youtubeMusicHomeSections}
                 tracks={allTracks}
-                albums={libraryAlbums}
+                albums={youtubeMusicAlbums}
                 artists={youtubeMusicArtists}
                 recentTrackIds={recentIds}
                 activeTrack={activeTrack}
