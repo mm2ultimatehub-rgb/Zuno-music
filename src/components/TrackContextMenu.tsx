@@ -135,24 +135,30 @@ export const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
                   <Plus className="h-4 w-4 opacity-75" />
                   <span>Çalma listesine ekle</span>
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onDownload(track);
-                    setOpen(false);
-                  }}
-                  className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left hover:bg-white/10"
-                >
-                  <Download className="h-4 w-4 opacity-75" />
-                  <span>
-                    {downloadItem?.status === 'completed'
-                      ? 'İndirildi'
-                      : downloadItem?.status === 'downloading'
-                        ? 'İndiriliyor'
-                        : 'Cihaza indir'}
-                  </span>
-                </button>
+                {track.provider === 'youtube-music' ? (
+                  <div className="px-3 py-2.5 text-[11px] leading-relaxed text-slate-400">
+                    YouTube içerikleri ZUNO üzerinden indirilemez.
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onDownload(track);
+                      setOpen(false);
+                    }}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left hover:bg-white/10"
+                  >
+                    <Download className="h-4 w-4 opacity-75" />
+                    <span>
+                      {downloadItem?.status === 'completed'
+                        ? 'İndirildi'
+                        : downloadItem?.status === 'downloading'
+                          ? 'İndiriliyor'
+                          : 'Cihaza indir'}
+                    </span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex flex-col gap-0.5 text-sm">
