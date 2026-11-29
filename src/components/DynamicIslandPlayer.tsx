@@ -31,7 +31,8 @@ export const DynamicIslandPlayer: React.FC<DynamicIslandPlayerProps> = ({
   return (
     <div
       className="pointer-events-none fixed inset-x-0 z-[42] flex justify-center px-3 lg:hidden"
-      style={{ top: 'max(env(safe-area-inset-top), 9px)' }}
+      // Position the compact player above the bottom dock, not over the header.
+      style={{ top: 'auto', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 98px)' }}
     >
       <div className="pointer-events-auto relative flex h-[58px] w-full max-w-[360px] items-center gap-2 overflow-hidden rounded-full border border-white/[0.13] bg-[#080a0f]/95 px-2.5 text-white shadow-[0_12px_38px_rgba(0,0,0,0.5)] ring-1 ring-inset ring-white/[0.06] backdrop-blur-2xl">
         <div
