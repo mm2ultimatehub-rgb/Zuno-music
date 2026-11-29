@@ -292,7 +292,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold uppercase tracking-[0.15em] opacity-50">YouTube Music kataloğu</p>
-              <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Gerçek albümler')}</h2>
+              <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Albüm ve müzik listeleri')}</h2>
             </div>
             <button
               type="button"
@@ -314,9 +314,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <ArtworkImage src={album.coverUrl} alt={`${album.title} albümü`} referrerPolicy="no-referrer" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
                 </div>
                 <span className="truncate text-sm font-semibold">{album.title}</span>
-                <span className="mt-0.5 truncate text-xs opacity-65">
-                  {album.artist}{album.year ? ` · ${album.year}` : ''}
-                </span>
+                <span className="mt-0.5 truncate text-xs opacity-65">{album.artist}</span>
+                <span className="mt-1 text-[10px] opacity-45">{album.playlistId ? tr('YouTube listesi') : album.year || tr('Albüm')}</span>
               </button>
             ))}
           </div>
