@@ -921,21 +921,14 @@ export default function App() {
           : 'YouTube Music ses akışı hazırlanıyor…'
       );
 
+      // Android uses the native resolver only. The browser youtubei.js
+      // decipher fallback relies on dynamic player-script evaluation and can
+      // destabilize Android WebView; a native failure is reported to the UI.
       const resolveStream = async (videoId: string) => {
-        if (!isAndroidNativePlayback()) {
-          return resolveYouTubeMusicAudioStream(videoId);
+        if (isAndroidNativePlayback()) {
+          return zunoNativePlayback.resolveAudio({ videoId });
         }
-        try {
-          return await zunoNativePlayback.resolveAudio({ videoId });
-        } catch (nativeError) {
-          try {
-            return await resolveYouTubeMusicAudioStream(videoId);
-          } catch (fallbackError) {
-            const nativeMessage = nativeError instanceof Error ? nativeError.message : 'Android çözümleyicisi başarısız oldu.';
-            const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : 'İkinci çözümleyici de başarısız oldu.';
-            throw new Error(nativeMessage + ' / ' + fallbackMessage);
-          }
-        }
+        return resolveYouTubeMusicAudioStream(videoId);
       };
 
       const toNativeTrack = (
@@ -980,30 +973,25 @@ export default function App() {
           setIsPlaying(true);
           nativePlaybackStartedAtRef.current = Date.now();
 
-          // Prepare a short native queue while the current track is already playing.
-          // This keeps the next songs available to MediaSession if the app is backgrounded.
-          void (async () => {
-            const upcoming: typeof nativeTrack[] = [];
-            for (const nextTrack of orderedQueue.slice(1, 6)) {
-              if (!nextTrack.providerTrackId) continue;
-              try {
-                const nextStream = nextTrack.offlineCached
-                  ? offlineStreamForTrack(nextTrack)
-                  : await resolveStream(nextTrack.providerTrackId);
-                upcoming.push(toNativeTrack(nextTrack, nextStream));
-              } catch {
-                // A single unavailable track must not interrupt the current playback.
-              }
-            }
-            if (requestId !== youtubePlaybackRequestRef.current || upcoming.length === 0) return;
-            await zunoNativePlayback.setQueue({
-              tracks: [nativeTrack, ...upcoming],
-              startIndex: 0,
+          // Resolve only the next item, after the current item has started.
+          // Large eager preloads can run several YouTube player resolutions for
+          // one tap and put unnecessary pressure on Android WebView and memory.
+          const nextTrack = orderedQueue[1];
+          if (nextTrack?.providerTrackId) {
+            void (async () => {
+              const nextStream = nextTrack.offlineCached
+                ? offlineStreamForTrack(nextTrack)
+                : await resolveStream(nextTrack.providerTrackId as string);
+              if (requestId !== youtubePlaybackRequestRef.current) return;
+              await zunoNativePlayback.setQueue({
+                tracks: [nativeTrack, toNativeTrack(nextTrack, nextStream)],
+                startIndex: 0,
+              });
+            })().catch((error: unknown) => {
+              const message = error instanceof Error ? error.message : 'Sonraki parça hazırlanamadı.';
+              showToast('Şarkı çalıyor; sonraki parça henüz hazırlanamadı: ' + message);
             });
-          })().catch((error: unknown) => {
-            const message = error instanceof Error ? error.message : 'Sıra güncellenemedi.';
-            showToast('Şarkı çalıyor ancak sonraki parçalar sıraya eklenemedi: ' + message);
-          });
+          }
         } else {
           const playableTrack: Track = {
             ...track,
