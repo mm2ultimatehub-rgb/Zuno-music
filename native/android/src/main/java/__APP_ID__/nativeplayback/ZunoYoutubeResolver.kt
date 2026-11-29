@@ -93,12 +93,15 @@ object ZunoYoutubeResolver {
                 ) {
                     throw IllegalStateException("YouTube güvenli bir ses akışı döndürmedi.")
                 }
+                if (!stream.mimeType.substringBefore(';').trim().lowercase().startsWith("audio/")) {
+                    throw IllegalStateException("YouTube ses yerine desteklenmeyen bir biçim döndürdü.")
+                }
 
                 val headers = JSONObject()
                 stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
                 val result = JSONObject()
                     .put("url", stream.url)
-                    .put("mimeType", stream.mimeType)
+                    .put("mimeType", stream.mimeType.substringBefore(';').trim().lowercase())
                     .put("bitrate", stream.bitrate)
                     .put("userAgent", USER_AGENT)
                     .put("requestHeaders", headers)
@@ -161,7 +164,7 @@ object ZunoYoutubeResolver {
             stream.requestHeaders.forEach { (name, value) -> headers.put(name, value) }
             JSONObject()
                 .put("url", stream.url)
-                .put("mimeType", stream.mimeType)
+                .put("mimeType", stream.mimeType.substringBefore(';').trim().lowercase())
                 .put("bitrate", stream.bitrate)
                 .put("userAgent", USER_AGENT)
                 .put("requestHeaders", headers)
