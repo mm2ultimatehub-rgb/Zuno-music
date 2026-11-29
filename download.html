@@ -332,6 +332,9 @@
     const RELEASES = 'https://github.com/' + OWNER + '/' + REPO + '/releases';
     const RELEASE_CACHE_KEY = 'zuno-download-release-v2';
     const RELEASE_ASSET_PREFIX = 'https://github.com/' + OWNER + '/' + REPO + '/releases/download/';
+    // Stable asset name is attached to each release by native-build.yml.
+    // GitHub's unauthenticated Releases API can return 403 due to shared-IP rate limits.
+    const LATEST_ANDROID_URL = 'https://github.com/' + OWNER + '/' + REPO + '/releases/latest/download/ZUNO-Music-Android-latest.apk';
     const platformNames = {
       android: 'Android telefon / tablet',
       windows: 'Windows bilgisayar',
@@ -374,7 +377,9 @@
       try {
         const url = new URL(value);
         if (url.protocol !== 'https:' || url.hostname !== 'github.com') return null;
-        if (!url.pathname.startsWith('/' + OWNER + '/' + REPO + '/releases/download/')) return null;
+        const assetPath = '/' + OWNER + '/' + REPO + '/releases/download/';
+        const latestPath = '/' + OWNER + '/' + REPO + '/releases/latest/download/';
+        if (!url.pathname.startsWith(assetPath) && !url.pathname.startsWith(latestPath)) return null;
         return url.toString();
       } catch {
         return null;
@@ -688,8 +693,29 @@
         }
 
         if (cachedRelease) {
-          renderRelease(cachedRelease, true);
-          setStatus('Canlı sürüm servisine erişilemedi; son kaydedilen sürüm gösteriliyor. ' + (error instanceof Error ? error.message : ''), 'error');
+          const apiRateLimited = error instanceof Error && /HTTP 403|HTTP 429/.test(error.message);
+          if (apiRateLimited) {
+            // Keep release metadata from cache, but never send Android users to
+            // a stale versioned APK when the API is rate-limited.
+            const fallbackRelease = {
+              ...cachedRelease,
+              assets: (Array.isArray(cachedRelease.assets) ? cachedRelease.assets : []).map((asset) =>
+                asset && typeof asset.name === 'string' && asset.name.toLowerCase().endsWith('.apk')
+                  ? { ...asset, browser_download_url: LATEST_ANDROID_URL }
+                  : asset
+              )
+            };
+            renderRelease(fallbackRelease, true);
+            el.version.textContent = 'En yeni kararlı sürüm';
+            el.releaseDate.textContent = 'GitHub latest-release bağlantısı';
+            el.primary.href = LATEST_ANDROID_URL;
+            el.primaryLabel.textContent = 'En yeni Android APK indir';
+            el.primary.setAttribute('aria-disabled', 'false');
+            setStatus('GitHub sürüm API’si geçici olarak 403/429 sınırına takıldı. Android indirme düğmesi en yeni yayına yönlendiriliyor.', 'error');
+          } else {
+            renderRelease(cachedRelease, true);
+            setStatus('Canlı sürüm servisine erişilemedi; son kaydedilen sürüm gösteriliyor. ' + (error instanceof Error ? error.message : ''), 'error');
+          }
         } else {
           el.version.textContent = 'Sürüm bilgisi alınamadı';
           el.releaseDate.textContent = '';
