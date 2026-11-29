@@ -279,15 +279,24 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     </button>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <DownloadActionButton
-                        status={dl?.status}
-                        progress={dl?.progress}
-                        onTrigger={() => onDownloadTrack(track)}
-                        accentColor={accentColor}
-                        shapeId={knobShape}
-                        compact
-                        ariaLabel={`${track.title} indir`}
-                      />
+                      {track.provider === 'youtube-music' ? (
+                        <span
+                          title="YouTube videoları ZUNO tarafından MP3 olarak indirilemez."
+                          className="max-w-[82px] text-center text-[9px] leading-tight text-slate-400"
+                        >
+                          Resmî oynatıcı
+                        </span>
+                      ) : (
+                        <DownloadActionButton
+                          status={dl?.status}
+                          progress={dl?.progress}
+                          onTrigger={() => onDownloadTrack(track)}
+                          accentColor={accentColor}
+                          shapeId={knobShape}
+                          compact
+                          ariaLabel={`${track.title} indir`}
+                        />
+                      )}
                       <TrackContextMenu
                         track={track}
                         isFavorite={isFav}
