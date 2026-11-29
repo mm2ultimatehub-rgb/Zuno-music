@@ -452,7 +452,7 @@ export async function resolveYouTubeMusicAudioStream(
       const value: YouTubeMusicAudioStream = {
         url,
         mimeType: format.mime_type || 'audio/mp4',
-        bitrate: Math.max(0, Number(format.bitrate || format.average_bitrate || 0)),
+        bitrate: Math.max(0, Number(format.bitrate || 0)),
         userAgent: YOUTUBE_AUDIO_USER_AGENT,
         requestHeaders: {},
         expiresAtMs,
