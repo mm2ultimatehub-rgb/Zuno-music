@@ -896,17 +896,16 @@ export async function loadYouTubeMusicHome(
 
   const pending = (async () => {
     const client = await getMusicClient();
-    if (options.signal?.aborted) {
-      throw new DOMException('The request was cancelled.', 'AbortError');
-    }
+    const throwIfAborted = () => {
+      if (options.signal?.aborted) {
+        throw new DOMException('The request was cancelled.', 'AbortError');
+      }
+    };
+    throwIfAborted();
 
-    // Load the personalised home feed first. Extra searches are only used as a
-    // fallback when the feed is empty or unusually small, avoiding three large
-    // simultaneous YouTube responses on every cold app launch.
+    // Start with the real personalised YouTube Music feed.
     const feedResult = await Promise.allSettled([client.music.getHomeFeed()]);
-    if (options.signal?.aborted) {
-      throw new DOMException('The request was cancelled.', 'AbortError');
-    }
+    throwIfAborted();
 
     const homeFeed = feedResult[0].status === 'fulfilled' ? feedResult[0].value : null;
     const acceptedTypes = new Set(['artist', 'song', 'video', 'album']);
@@ -914,7 +913,7 @@ export async function loadYouTubeMusicHome(
       ? collectMusicItems(homeFeed.page, acceptedTypes)
       : [];
     const feedShelves = homeFeed
-      ? iterableItems((homeFeed as unknown as { shelves?: unknown }).shelves).slice(0, 8)
+      ? iterableItems((homeFeed as unknown as { shelves?: unknown }).shelves).slice(0, 10)
       : [];
     const feedShelfItems: RawMusicItem[] = [];
     const feedSections = feedShelves
@@ -931,7 +930,7 @@ export async function loadYouTubeMusicHome(
         return {
           id: 'youtube-home-' + index,
           title: itemText(shelfRecord.title) || 'Müzik önerileri',
-          tracks: shelfTracks.slice(0, 16),
+          tracks: shelfTracks.slice(0, 18),
         };
       })
       .filter((section) => section.tracks.length > 0);
@@ -940,76 +939,86 @@ export async function loadYouTubeMusicHome(
     const feedTracks = uniqueById(feedItems
       .filter((item) => item.item_type === 'song' || item.item_type === 'video')
       .map(mapTrack)
-      .filter((item): item is Track => Boolean(item))).slice(0, 100);
+      .filter((item): item is Track => Boolean(item))).slice(0, 120);
     const feedAlbums = uniqueById(feedItems
       .filter((item) => item.item_type === 'album')
       .map(mapAlbum)
-      .filter((item): item is Album => Boolean(item))).slice(0, 60);
+      .filter((item): item is Album => Boolean(item))).slice(0, 80);
     const feedArtists = uniqueById(feedItems
       .filter((item) => item.item_type === 'artist')
       .map(mapArtist)
-      .filter((item): item is Artist => Boolean(item))).slice(0, 60);
+      .filter((item): item is Artist => Boolean(item))).slice(0, 80);
 
-    let popular: YouTubeMusicSearchResults | null = null;
-    let newMusic: YouTubeMusicSearchResults | null = null;
-    let popularError: unknown = null;
-    if (feedTracks.length < 14) {
-      const [popularResult, newMusicResult] = await Promise.allSettled([
-        searchYouTubeMusic('popular songs'),
-        searchYouTubeMusic('new music'),
-      ]);
-      if (options.signal?.aborted) {
-        throw new DOMException('The request was cancelled.', 'AbortError');
+    // The live home feed can be very short for a new or unsigned-in session.
+    // Fill it with real YouTube Music search shelves rather than invented tracks.
+    const needsMoreSongs = feedTracks.length < 48 || feedSections.length < 4;
+    const needsMoreAlbums = feedAlbums.length < 10;
+    const supplementQueries = [
+      ...(needsMoreSongs ? [
+        { key: 'popular', query: 'popular songs', title: 'Popüler parçalar' },
+        { key: 'new', query: 'new music', title: 'Yeni müzikler' },
+        { key: 'turkish', query: 'Turkish pop hits', title: 'Türkçe pop hitleri' },
+        { key: 'azerbaijani', query: 'Azerbaijani music hits', title: 'Azerbaycan hitleri' },
+      ] : []),
+      ...(needsMoreAlbums ? [
+        { key: 'popular-albums', query: 'popular music albums', title: 'Popüler albümler' },
+        { key: 'new-albums', query: 'new music albums', title: 'Yeni albümler' },
+      ] : []),
+    ];
+
+    const supplementResults = await Promise.allSettled(
+      supplementQueries.map((item) => searchYouTubeMusic(item.query)),
+    );
+    throwIfAborted();
+
+    const supplements = new Map<string, YouTubeMusicSearchResults>();
+    let supplementError: unknown = null;
+    supplementResults.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        supplements.set(supplementQueries[index].key, result.value);
+      } else if (!supplementError) {
+        supplementError = result.reason;
       }
-      if (popularResult.status === 'fulfilled') popular = popularResult.value;
-      else popularError = popularResult.reason;
-      if (newMusicResult.status === 'fulfilled') newMusic = newMusicResult.value;
-    }
+    });
 
     const sections = [...feedSections];
-    if (popular?.tracks.length) {
+    for (const item of supplementQueries) {
+      const result = supplements.get(item.key);
+      if (!result?.tracks.length) continue;
       sections.push({
-        id: 'youtube-popular',
-        title: 'Popüler parçalar',
-        tracks: popular.tracks.slice(0, 16),
+        id: 'youtube-' + item.key,
+        title: item.title,
+        tracks: result.tracks.slice(0, 18),
       });
     }
-    if (newMusic?.tracks.length) {
-      sections.push({
-        id: 'youtube-new-music',
-        title: 'Yeni müzikler',
-        tracks: newMusic.tracks.slice(0, 16),
-      });
-    }
+
     if (sections.length === 0 && feedTracks.length > 0) {
       sections.push({
         id: 'youtube-home-fallback',
         title: 'YouTube Music ana sayfası',
-        tracks: feedTracks.slice(0, 16),
+        tracks: feedTracks.slice(0, 18),
       });
     }
 
-    const tracks = uniqueById([
-      ...feedTracks,
-      ...(popular?.tracks || []),
-      ...(newMusic?.tracks || []),
-    ]).slice(0, 120);
-    const albums = uniqueById([
-      ...feedAlbums,
-      ...(popular?.albums || []),
-      ...(newMusic?.albums || []),
-    ]).slice(0, 80);
-    const artists = uniqueById([
-      ...feedArtists,
-      ...(popular?.artists || []),
-      ...(newMusic?.artists || []),
-    ]).slice(0, 80);
+    const allSupplementTracks = supplementQueries
+      .map((item) => supplements.get(item.key)?.tracks || [])
+      .flat();
+    const allSupplementAlbums = supplementQueries
+      .map((item) => supplements.get(item.key)?.albums || [])
+      .flat();
+    const allSupplementArtists = supplementQueries
+      .map((item) => supplements.get(item.key)?.artists || [])
+      .flat();
+
+    const tracks = uniqueById([...feedTracks, ...allSupplementTracks]).slice(0, 180);
+    const albums = uniqueById([...feedAlbums, ...allSupplementAlbums]).slice(0, 100);
+    const artists = uniqueById([...feedArtists, ...allSupplementArtists]).slice(0, 100);
 
     if (tracks.length === 0) {
       const feedError = feedResult[0].status === 'rejected' ? feedResult[0].reason : null;
-      const reason = feedError || popularError;
+      const reason = feedError || supplementError;
       if (reason instanceof Error) throw new YouTubeMusicError(reason.message);
-      throw new YouTubeMusicError('YouTube Music ana sayfa kataloğunda şu anda oynatılabilir parça bulunamadı.');
+      throw new YouTubeMusicError('YouTube Music ana sayfa kataloğunda şu anda parça bulunamadı.');
     }
 
     const value: YouTubeMusicHomeResults = { tracks, albums, artists, sections };
