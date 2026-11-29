@@ -184,45 +184,61 @@ if (!resolverEntry.includes(originalClientDeclaration)) {
 }
 resolverEntry = resolverEntry.replace(originalClientDeclaration, fallbackClientDeclaration);
 
-const originalResolveFlow = `    const authenticated = Boolean(normalizedString(request.cookie));
-    const client = authenticated ? AUTHENTICATED_CLIENT : ANONYMOUS_CLIENT;
-    let value;
+const originalClientSelection = `    const authenticated = Boolean(normalizedString(request.cookie));
+    const clients = authenticated
+      ? [AUTHENTICATED_CLIENT]
+      : [ANONYMOUS_CLIENT, ANONYMOUS_DIRECT_CLIENT];`;
+const fallbackClientSelection = `    const authenticated = Boolean(normalizedString(request.cookie));
+    const clients = authenticated ? [AUTHENTICATED_CLIENT] : ANONYMOUS_CLIENTS;`;
+if (!resolverEntry.includes(originalClientSelection)) {
+  throw new Error('Pinned YouTube resolver client selection changed; update the Android fallback patch.');
+}
+resolverEntry = resolverEntry.replace(originalClientSelection, fallbackClientSelection);
+
+const originalResolveHelper = `async function resolveWithClients(youtube, request, clients) {
+  let primaryFailure;
+  for (const client of clients) {
     try {
-      value = await resolveWithClient(session, request, client);
+      return await resolveWithClient(youtube, request, client);
     } catch (error) {
-      if (failureKind(error) !== "UNAVAILABLE" || !error.videoInfo) throw error;
-      value = await resolveCatalogReplacement(session, request, error.videoInfo);
-      if (!value) throw error;
-    }`;
-const fallbackResolveFlow = `    const authenticated = Boolean(normalizedString(request.cookie));
-    const clients = authenticated ? [AUTHENTICATED_CLIENT] : ANONYMOUS_CLIENTS;
-    let value;
-    let primaryFailure;
-    for (const client of clients) {
-      try {
-        value = await resolveWithClient(session, request, client);
-        break;
-      } catch (error) {
-        const kind = failureKind(error);
-        if (kind === "UNAVAILABLE" && error.videoInfo) {
-          value = await resolveCatalogReplacement(session, request, error.videoInfo);
-          if (value) break;
-        }
-        const retryableHttp = kind === "HTTP" && [400, 403, 429, 500, 503].includes(httpStatusOf(error));
-        if (kind !== "NO_FORMAT" && kind !== "DECIPHER" && !retryableHttp) throw error;
-        if (!primaryFailure) primaryFailure = error;
+      if (!primaryFailure) {
+        if (failureKind(error) !== "NO_FORMAT") throw error;
+        primaryFailure = error;
+        continue;
+      }
+      if (TRANSIENT_FAILURE_KINDS.has(failureKind(error))) throw error;
+      primaryFailure.message = \`${primaryFailure.message}; ${client}: ${failureMessage(error)}\`;
+      if (failureKind(error) !== "NO_FORMAT") break;
+    }
+  }
+  throw primaryFailure;
+}`;
+const fallbackResolveHelper = `async function resolveWithClients(youtube, request, clients) {
+  let primaryFailure;
+  for (const client of clients) {
+    try {
+      return await resolveWithClient(youtube, request, client);
+    } catch (error) {
+      const kind = failureKind(error);
+      const httpStatus = httpStatusOf(error);
+      const retryableHttp = kind === "HTTP" && [400, 403, 429, 500, 503].includes(httpStatus);
+      const retryable = kind === "NO_FORMAT" || kind === "DECIPHER" || retryableHttp;
+      if (!retryable) throw error;
+      if (!primaryFailure) {
+        primaryFailure = error;
+      } else {
+        primaryFailure.message = String(primaryFailure.message || "YouTube audio stream unavailable")
+          + "; " + client + ": " + failureMessage(error);
       }
     }
-    if (!value) {
-      const message = primaryFailure
-        ? failureMessage(primaryFailure, "YouTube did not return a playable audio stream")
-        : "YouTube did not return a playable audio stream";
-      throw new Error("Audio stream unavailable after trying compatible YouTube clients: " + message);
-    }`;
-if (!resolverEntry.includes(originalResolveFlow)) {
-  throw new Error('Pinned YouTube resolver flow changed; update the Android client fallback patch.');
+  }
+  if (primaryFailure) throw primaryFailure;
+  throw new Error("No compatible YouTube audio client is available.");
+}`;
+if (!resolverEntry.includes(originalResolveHelper)) {
+  throw new Error('Pinned YouTube client fallback helper changed; update the Android fallback patch.');
 }
-resolverEntry = resolverEntry.replace(originalResolveFlow, fallbackResolveFlow);
+resolverEntry = resolverEntry.replace(originalResolveHelper, fallbackResolveHelper);
 fs.writeFileSync(resolverEntryPath, resolverEntry);
 
 // Regenerate the bundled asset consumed by the Android QuickJS worker.
