@@ -2,12 +2,14 @@ package __APP_ID__.nativeplayback;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
+import androidx.media3.common.PlaybackException;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
@@ -79,6 +81,22 @@ public final class ZunoPlaybackService extends MediaSessionService {
         player = new ExoPlayer.Builder(this)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
             .build();
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                String message = error.getErrorCodeName()
+                    + (error.getMessage() == null ? "" : ": " + error.getMessage());
+                lastPlaybackError = message;
+                Log.e("ZunoPlaybackService", "Media3 could not play the resolved audio stream", error);
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_READY) {
+                    lastPlaybackError = "";
+                }
+            }
+        });
         player.setAudioAttributes(
             new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
