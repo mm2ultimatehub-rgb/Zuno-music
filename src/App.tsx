@@ -2280,11 +2280,14 @@ export default function App() {
 
       <YouTubePlayerModal
         video={selectedYoutubeVideo}
+        onPlaybackStateChange={(playing) => setIsPlaying(playing)}
         onStop={() => {
+          ++youtubePlaybackRequestRef.current;
           setSelectedYoutubeVideo(null);
           setActiveTrackId('');
           setCurrentTimeSec(0);
           setIsPlaying(false);
+          setNativePlaybackActive(false);
         }}
         onPrevious={() => handleSkip('prev')}
         onNext={() => handleSkip('next')}
