@@ -2,12 +2,13 @@ import React from 'react';
 import { useTranslation } from '../utils/i18n';
 import { ArtworkImage } from './ArtworkImage';
 import { ChevronRight, Pause, Play, Sparkles } from 'lucide-react';
-import type { Album, Track } from '../types/music';
+import type { Album, Artist, Track } from '../types/music';
 import { formatDuration } from '../utils/zunoLogic';
 
 interface HomeViewProps {
   tracks: Track[];
   albums: Album[];
+  artists?: Artist[];
   recentTrackIds: string[];
   activeTrack: Track;
   isPlaying: boolean;
@@ -24,6 +25,7 @@ interface HomeViewProps {
 export const HomeView: React.FC<HomeViewProps> = ({
   tracks,
   albums,
+  artists = [],
   recentTrackIds,
   activeTrack,
   isPlaying,
@@ -244,6 +246,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button type="button" onClick={onOpenDiscover} className="mt-4 rounded-full px-4 py-2 text-sm font-semibold" style={{ backgroundColor: accentColor, color: '#0b0e16' }}>
             {tr('Müzik keşfet')}
           </button>
+        </section>
+      )}
+
+      {artists.length > 0 && (
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-display text-lg sm:text-xl font-semibold tracking-tight">{tr('Öne çıkan sanatçılar')}</h2>
+            <button
+              type="button"
+              onClick={onOpenDiscover}
+              className="text-xs font-medium opacity-70 hover:opacity-100"
+            >
+              {tr('Keşfet')}
+            </button>
+          </div>
+          <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar snap-x snap-mandatory">
+            {artists.slice(0, 16).map((artist) => (
+              <div key={artist.id} className="flex w-[104px] shrink-0 snap-start flex-col items-center gap-2 text-center">
+                <ArtworkImage
+                  src={artist.coverUrl || `${import.meta.env.BASE_URL}zuno-icon.svg`}
+                  alt={artist.name}
+                  referrerPolicy="no-referrer"
+                  className="h-[88px] w-[88px] rounded-full border border-white/10 object-cover shadow-lg"
+                />
+                <span className="w-full truncate text-xs font-semibold">{artist.name}</span>
+                <span className="w-full truncate text-[10px] opacity-55">{artist.genre}</span>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
