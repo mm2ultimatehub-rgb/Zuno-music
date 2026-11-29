@@ -983,11 +983,11 @@ export async function loadYouTubeMusicHome(
         { key: 'azerbaijani', query: 'Azerbaijani music hits', title: 'Azerbaycan hitleri' },
       ] : []),
       ...(needsMoreAlbums ? [
-        { key: 'popular-albums', query: 'popular music albums', title: 'Popüler albümler', type: 'album' },
+        { key: 'popular-albums', query: 'popular music albums', title: 'Popüler albümler', type: 'album' as const },
         { key: 'new-albums', query: 'new music albums', title: 'Yeni albümler', type: 'album' },
       ] : []),
       ...(needsMoreArtists ? [
-        { key: 'popular-artists', query: 'popular music artists', title: 'Öne çıkan sanatçılar', type: 'artist' },
+        { key: 'popular-artists', query: 'popular music artists', title: 'Öne çıkan sanatçılar', type: 'artist' as const },
       ] : []),
     ];
 
@@ -1002,8 +1002,10 @@ export async function loadYouTubeMusicHome(
     const supplements = new Map<string, YouTubeMusicSearchResults>();
     let supplementError: unknown = null;
     supplementResults.forEach((result, index) => {
+      const query = supplementQueries[index];
+      if (!query) return;
       if (result.status === 'fulfilled') {
-        supplements.set(supplementQueries[index].key, result.value);
+        supplements.set(query.key, result.value);
       } else if (!supplementError) {
         supplementError = result.reason;
       }
