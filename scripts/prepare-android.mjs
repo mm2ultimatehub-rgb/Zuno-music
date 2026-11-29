@@ -178,7 +178,11 @@ const fallbackClientDeclaration = `const ANONYMOUS_CLIENTS = [
   "ANDROID_VR",
   "WEB",
   "iOS",
-];`;
+];
+// Keep the original identifiers as compatibility aliases: the pinned resolver
+// references ANONYMOUS_CLIENT outside the selection block as well.
+const ANONYMOUS_CLIENT = ANONYMOUS_CLIENTS[0];
+const ANONYMOUS_DIRECT_CLIENT = ANONYMOUS_CLIENTS[1];`;
 if (!resolverEntry.includes(originalClientDeclaration)) {
   throw new Error('Pinned YouTube resolver client declaration changed; update the Android fallback patch.');
 }
