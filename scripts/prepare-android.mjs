@@ -163,6 +163,78 @@ execFileSync('git', [
   '-C', resolverSourceDirectory, 'checkout', '--quiet', '--detach', resolverCommit,
 ], { stdio: 'inherit' });
 
+// Build a small, pinned YouTube.js client fallback into the Android QuickJS
+// bundle. Some videos expose no direct audio format to one client while a
+// different first-party client still returns a supported audio stream.
+const resolverJavascriptDirectory = path.join(resolverSourceDirectory, 'javascript');
+const resolverEntryPath = path.join(resolverJavascriptDirectory, 'src/index.js');
+let resolverEntry = fs.readFileSync(resolverEntryPath, 'utf8');
+const originalClientDeclaration = `const ANONYMOUS_CLIENT = "MWEB";
+const ANONYMOUS_DIRECT_CLIENT = "VISIONOS";`;
+const fallbackClientDeclaration = `const ANONYMOUS_CLIENTS = [
+  "MWEB",
+  "VISIONOS",
+  "ANDROID_MUSIC",
+  "ANDROID_VR",
+  "WEB",
+  "iOS",
+];`;
+if (!resolverEntry.includes(originalClientDeclaration)) {
+  throw new Error('Pinned YouTube resolver client declaration changed; update the Android fallback patch.');
+}
+resolverEntry = resolverEntry.replace(originalClientDeclaration, fallbackClientDeclaration);
+
+const originalResolveFlow = `    const authenticated = Boolean(normalizedString(request.cookie));
+    const client = authenticated ? AUTHENTICATED_CLIENT : ANONYMOUS_CLIENT;
+    let value;
+    try {
+      value = await resolveWithClient(session, request, client);
+    } catch (error) {
+      if (failureKind(error) !== "UNAVAILABLE" || !error.videoInfo) throw error;
+      value = await resolveCatalogReplacement(session, request, error.videoInfo);
+      if (!value) throw error;
+    }`;
+const fallbackResolveFlow = `    const authenticated = Boolean(normalizedString(request.cookie));
+    const clients = authenticated ? [AUTHENTICATED_CLIENT] : ANONYMOUS_CLIENTS;
+    let value;
+    let primaryFailure;
+    for (const client of clients) {
+      try {
+        value = await resolveWithClient(session, request, client);
+        break;
+      } catch (error) {
+        const kind = failureKind(error);
+        if (kind === "UNAVAILABLE" && error.videoInfo) {
+          value = await resolveCatalogReplacement(session, request, error.videoInfo);
+          if (value) break;
+        }
+        const retryableHttp = kind === "HTTP" && [400, 403, 429, 500, 503].includes(httpStatusOf(error));
+        if (kind !== "NO_FORMAT" && kind !== "DECIPHER" && !retryableHttp) throw error;
+        if (!primaryFailure) primaryFailure = error;
+      }
+    }
+    if (!value) {
+      const message = primaryFailure
+        ? failureMessage(primaryFailure, "YouTube did not return a playable audio stream")
+        : "YouTube did not return a playable audio stream";
+      throw new Error(`Audio stream unavailable after trying compatible YouTube clients: ${message}`);
+    }`;
+if (!resolverEntry.includes(originalResolveFlow)) {
+  throw new Error('Pinned YouTube resolver flow changed; update the Android client fallback patch.');
+}
+resolverEntry = resolverEntry.replace(originalResolveFlow, fallbackResolveFlow);
+fs.writeFileSync(resolverEntryPath, resolverEntry);
+
+// Regenerate the bundled asset consumed by the Android QuickJS worker.
+execFileSync('npm', ['ci', '--no-audit', '--no-fund'], {
+  cwd: resolverJavascriptDirectory,
+  stdio: 'inherit',
+});
+execFileSync('npm', ['run', 'bundle'], {
+  cwd: resolverJavascriptDirectory,
+  stdio: 'inherit',
+});
+
 fs.cpSync(
   path.join(resolverSourceDirectory, 'src/main'),
   path.join(resolverModuleDirectory, 'src/main'),
