@@ -286,7 +286,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         accentColor={accentColor}
                         shapeId={knobShape}
                         compact
-                        ariaLabel={`${track.title} indir`}
+                        ariaLabel={track.provider === 'youtube-music' ? `${track.title} · YouTube Music'te indir` : `${track.title} indir`}
+                        disabled={track.provider === 'youtube-music'}
+                        disabledLabel="YouTube Music"
                       />
                       <TrackContextMenu
                         track={track}
