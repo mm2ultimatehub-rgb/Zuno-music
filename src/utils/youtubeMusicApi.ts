@@ -1,3 +1,4 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import type { Album, Artist, Track } from '../types/music';
 
 export interface YouTubeMusicSearchResults {
@@ -85,32 +86,54 @@ async function youtubeApiGet<T>(
     url.searchParams.set(name, String(value));
   });
 
-  const response = await fetch(url.toString(), {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    cache: 'no-store',
-    signal,
-  });
-
+  let status = 0;
   let payload: unknown;
   try {
-    payload = await response.json();
-  } catch {
-    throw new YouTubeMusicError('YouTube API geçerli bir yanıt döndürmedi.');
+    if (Capacitor.isNativePlatform()) {
+      // Native HTTP avoids Android WebView CORS/preflight differences.
+      const nativeResponse = await CapacitorHttp.request({
+        url: url.toString(),
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        responseType: 'text',
+        connectTimeout: 20_000,
+        readTimeout: 25_000,
+      });
+      status = nativeResponse.status;
+      const raw = typeof nativeResponse.data === 'string'
+        ? nativeResponse.data
+        : JSON.stringify(nativeResponse.data ?? '');
+      payload = JSON.parse(raw);
+    } else {
+      const response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal,
+      });
+      status = response.status;
+      payload = await response.json();
+    }
+  } catch (error) {
+    ensureNotAborted(signal);
+    if (error instanceof YouTubeMusicError) throw error;
+    const message = error instanceof Error ? error.message : 'Ağ bağlantısı kurulamadı.';
+    throw new YouTubeMusicError('YouTube kataloğuna bağlanılamadı: ' + message);
   }
+  ensureNotAborted(signal);
 
-  if (!response.ok) {
+  if (status < 200 || status >= 300) {
     const details = payload as YouTubeApiErrorResponse;
     const reason = details.error?.errors?.[0]?.reason || '';
     if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') {
       throw new YouTubeMusicError('YouTube API günlük arama kotası doldu. Kota yenilendiğinde tekrar dene.');
     }
-    if (response.status === 403 || response.status === 400) {
+    if (status === 403 || status === 400) {
       throw new YouTubeMusicError(
         'YouTube Data API erişimi reddedildi. API anahtarını, API etkinleştirmesini ve anahtar kısıtlamalarını kontrol et.',
       );
     }
-    throw new YouTubeMusicError(details.error?.message || 'YouTube API isteği başarısız oldu (HTTP ' + response.status + ').');
+    throw new YouTubeMusicError(details.error?.message || 'YouTube API isteği başarısız oldu (HTTP ' + status + ').');
   }
 
   return payload as T;
