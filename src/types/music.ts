@@ -48,6 +48,7 @@ export interface Track {
   downloadUrl?: string;
   provider?: 'youtube-music';
   providerTrackId?: string;
+  downloadable?: boolean;
   offlineCached?: boolean;
   year?: number;
 }
