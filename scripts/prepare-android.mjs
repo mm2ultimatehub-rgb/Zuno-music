@@ -195,7 +195,7 @@ android.sourceSets.named('main') {
 
 dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
-    implementation 'com.squareup.okhttp3:okhttp:5.5.1'
+    api 'com.squareup.okhttp3:okhttp:5.5.1'
     implementation 'io.github.dokar3:quickjs-kt:1.0.18'
 }
 `);
