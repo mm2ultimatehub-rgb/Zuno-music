@@ -146,14 +146,14 @@ gradle = gradle.replace(
 
 // Kotlin compilation is supplied by AGP 9 built-in Kotlin support.
 
-const resolverCommit = 'f5fd8ee448b139cfa7bfe64f045ba2ac17369a08';
+const resolverCommit = '6aa25ae22ed40db52fa235000db358fb85234d51';
 const resolverSourceDirectory = path.resolve('android/.zuno-obfuscator-source');
 const resolverModuleDirectory = path.resolve('android/zuno-obfuscator');
 fs.rmSync(resolverSourceDirectory, { recursive: true, force: true });
 fs.rmSync(resolverModuleDirectory, { recursive: true, force: true });
 execFileSync('git', [
   'clone', '--quiet', '--no-checkout', '--filter=blob:none',
-  'https://github.com/mm2ultimatehub-rgb/ZUNO-Obfuscator.git',
+  'https://github.com/rukamori/morideobfuscator.git',
   resolverSourceDirectory,
 ], { stdio: 'inherit' });
 execFileSync('git', [
