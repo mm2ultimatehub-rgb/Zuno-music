@@ -38,21 +38,10 @@ const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
 rootGradle = rootGradle.replace(
   /com\.android\.tools\.build:gradle:[0-9.]+/,
-  'com.android.tools.build:gradle:8.13.2',
+  'com.android.tools.build:gradle:9.5.1',
 );
 
-const rootBuildscript = locateBlock(rootGradle, /buildscript\s*\{/);
-const rootBuildscriptDependencies = rootBuildscript
-  ? locateBlock(rootGradle, /dependencies\s*\{/, rootBuildscript.open + 1)
-  : null;
-if (!rootGradle.includes('kotlin-gradle-plugin')) {
-  if (!rootBuildscriptDependencies) {
-    throw new Error('Could not find the root Gradle buildscript dependencies for the native Kotlin resolver.');
-  }
-  rootGradle = rootGradle.slice(0, rootBuildscriptDependencies.close)
-    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.20'\n"
-    + rootGradle.slice(rootBuildscriptDependencies.close);
-}
+// AGP 9.5 provides built-in Kotlin support; no external Kotlin plugin is applied.
 
 fs.writeFileSync(rootGradlePath, rootGradle);
 
@@ -60,17 +49,29 @@ const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrappe
 let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
 wrapperProperties = wrapperProperties.replace(
   /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/,
-  'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.3-bin.zip',
+  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip',
 );
 fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
 
 const variablesPath = path.resolve('android/variables.gradle');
 let variables = fs.readFileSync(variablesPath, 'utf8');
-variables = variables.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 36');
+variables = variables.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 37');
 variables = variables.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
 fs.writeFileSync(variablesPath, variables);
 
 let gradle = fs.readFileSync(appGradlePath, 'utf8');
+
+const compileSdkAssignment = /compileSdk\\s*=\\s*rootProject\\.ext\\.compileSdkVersion/;
+if (compileSdkAssignment.test(gradle)) {
+  gradle = gradle.replace(compileSdkAssignment, 'compileSdk = 37');
+} else if (!/compileSdk\\s*=\\s*37/.test(gradle)) {
+  const androidConfigForSdk = locateBlock(gradle, /android\\s*\\{/);
+  if (!androidConfigForSdk) throw new Error('Could not locate Android configuration to set compileSdk 37.');
+  gradle = gradle.slice(0, androidConfigForSdk.open + 1)
+    + "\\n    compileSdk = 37\\n"
+    + gradle.slice(androidConfigForSdk.open + 1);
+}
+
 if (!gradle.includes("sourceCompatibility JavaVersion.VERSION_21")) {
   const androidConfig = locateBlock(gradle, /android\s*\{/);
   if (!androidConfig) throw new Error('Could not locate Android app configuration for Kotlin.');
@@ -130,21 +131,7 @@ gradle = gradle.replace(
 );
 
 
-const kotlinPluginsBlock = locateBlock(gradle, /plugins\s*\{/);
-if (!gradle.includes("org.jetbrains.kotlin.android")) {
-  if (kotlinPluginsBlock) {
-    gradle = gradle.slice(0, kotlinPluginsBlock.close + 1)
-      + "\n\napply plugin: 'org.jetbrains.kotlin.android'\n"
-      + gradle.slice(kotlinPluginsBlock.close + 1);
-  } else if (gradle.includes("apply plugin: 'com.android.application'")) {
-    gradle = gradle.replace(
-      "apply plugin: 'com.android.application'",
-      "apply plugin: 'com.android.application'\napply plugin: 'org.jetbrains.kotlin.android'",
-    );
-  } else {
-    throw new Error('Could not apply the Kotlin Android plugin to the generated app.');
-  }
-}
+// Kotlin compilation is supplied by AGP 9 built-in Kotlin support.
 
 const resolverCommit = 'f5fd8ee448b139cfa7bfe64f045ba2ac17369a08';
 const resolverSourceDirectory = path.resolve('android/.zuno-obfuscator-source');
@@ -173,32 +160,24 @@ fs.copyFileSync(
   path.join(resolverModuleDirectory, 'LICENSE'),
 );
 fs.writeFileSync(path.join(resolverModuleDirectory, 'build.gradle'), `apply plugin: 'com.android.library'
-apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
     namespace 'moe.rukamori.archivetune.morideobfuscator'
-    compileSdk 36
+    compileSdk = 37
 
     defaultConfig {
-        minSdkVersion 26
+        minSdk = 26
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
+}
 
-    // The upstream library keeps Kotlin under src/main/kotlin; wire that
-    // directory into the Android source set so those files are compiled.
-    sourceSets {
-        main {
-            java.srcDirs += 'src/main/kotlin'
-        }
-    }
-
-    kotlinOptions {
-        jvmTarget = '21'
-    }
+// AGP 9 built-in Kotlin compiles Kotlin files from this additional source directory.
+android.sourceSets.named('main') {
+    kotlin.directories.add('src/main/kotlin')
 }
 
 dependencies {
