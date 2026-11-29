@@ -970,26 +970,36 @@ export async function loadYouTubeMusicHome(
     const needsMoreSongs = feedTracks.length < 48 || feedSections.length < 4;
     const needsMoreAlbums = feedAlbums.length < 12;
     const needsMoreArtists = feedArtists.length < 10;
-    const supplementQueries: Array<{
+    type HomeSupplementQuery = {
       key: string;
       query: string;
       title: string;
       type?: 'song' | 'video' | 'album' | 'artist' | 'playlist';
-    }> = [
-      ...(needsMoreSongs ? [
+    };
+    const supplementQueries: HomeSupplementQuery[] = [];
+
+    if (needsMoreSongs) {
+      supplementQueries.push(
         { key: 'popular', query: 'popular songs', title: 'Popüler parçalar' },
         { key: 'new', query: 'new music', title: 'Yeni müzikler' },
         { key: 'turkish', query: 'Turkish pop hits', title: 'Türkçe pop hitleri' },
         { key: 'azerbaijani', query: 'Azerbaijani music hits', title: 'Azerbaycan hitleri' },
-      ] : []),
-      ...(needsMoreAlbums ? [
-        { key: 'popular-albums', query: 'popular music albums', title: 'Popüler albümler', type: 'album' as const },
+      );
+    }
+    if (needsMoreAlbums) {
+      supplementQueries.push(
+        { key: 'popular-albums', query: 'popular music albums', title: 'Popüler albümler', type: 'album' },
         { key: 'new-albums', query: 'new music albums', title: 'Yeni albümler', type: 'album' },
-      ] : []),
-      ...(needsMoreArtists ? [
-        { key: 'popular-artists', query: 'popular music artists', title: 'Öne çıkan sanatçılar', type: 'artist' as const },
-      ] : []),
-    ];
+      );
+    }
+    if (needsMoreArtists) {
+      supplementQueries.push({
+        key: 'popular-artists',
+        query: 'popular music artists',
+        title: 'Öne çıkan sanatçılar',
+        type: 'artist',
+      });
+    }
 
     const supplementResults = await Promise.allSettled(
       supplementQueries.map((item) => searchYouTubeMusic(item.query, {
