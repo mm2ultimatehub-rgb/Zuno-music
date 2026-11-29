@@ -1457,7 +1457,7 @@ export default function App() {
         showToast(`${track.title} çevrimdışı kullanıma hazır`);
         return;
       }
-      if (existing?.status === 'downloading') {
+      if (existing?.status === 'downloading' || existing?.status === 'queued') {
         const runningController = downloadControllersRef.current.get(existing.id);
         if (runningController) {
           runningController.abort();
@@ -1486,6 +1486,45 @@ export default function App() {
           showToast(`${track.title} zaten bu cihazda saklanıyor`);
         } else {
           showToast('Bu parça için gerçek ses bağlantısı henüz eklenmedi; sahte indirme başlatılmadı.');
+        }
+        return;
+      }
+
+      if (track.provider === 'audius' && isAndroidNativePlayback()) {
+        const stream = {
+          url: track.downloadUrl,
+          mimeType: 'audio/mpeg',
+          bitrate: 0,
+          userAgent: 'ZUNO Music Android',
+          requestHeaders: {},
+        };
+        const nativeItem: DownloadItem = {
+          id: track.id,
+          trackId: track.id,
+          status: 'queued',
+          progress: existing?.progress || 0,
+          downloadedMb: existing?.downloadedMb || 0,
+          totalMb: existing?.totalMb || 0,
+          addedAt: existing?.addedAt || Date.now(),
+        };
+        setDownloads((previous) => [
+          nativeItem,
+          ...previous.filter((download) => download.trackId !== track.id),
+        ]);
+
+        try {
+          if (existing?.status === 'paused' || existing?.status === 'error') {
+            await zunoNativePlayback.resumeDownload({ id: track.id, track, stream });
+          } else {
+            await zunoNativePlayback.downloadTrack({ track, stream });
+          }
+          showToast('Android arka plan indirmesine eklendi: ' + track.title);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Android indirme servisi başlatılamadı.';
+          setDownloads((previous) => previous.map((item) => item.trackId === track.id
+            ? { ...item, status: 'error', errorMessage: message }
+            : item));
+          showToast(track.title + ' indirilemedi: ' + message);
         }
         return;
       }
@@ -2020,7 +2059,7 @@ export default function App() {
                 onTogglePause={(dlId) => {
                   const item = downloads.find((download) => download.id === dlId);
                   const track = item && allTracks.find((candidate) => candidate.id === item.trackId);
-                  if (track?.provider === 'youtube-music' && isAndroidNativePlayback()) {
+                  if ((track?.provider === 'youtube-music' || track?.provider === 'audius') && isAndroidNativePlayback()) {
                     if (item?.status === 'paused' || item?.status === 'error') {
                       // Re-resolve the short-lived stream before retrying a paused/failed item.
                       void handleDownloadTrack(track);
@@ -2047,11 +2086,14 @@ export default function App() {
                   downloadControllersRef.current.get(dlId)?.abort();
                   const item = downloads.find((download) => download.id === dlId);
                   const cachedTrack = item && allTracks.find((track) => track.id === item.trackId);
-                  if (cachedTrack?.provider === 'youtube-music' && isAndroidNativePlayback()) {
+                  if ((cachedTrack?.provider === 'youtube-music' || cachedTrack?.provider === 'audius') && isAndroidNativePlayback()) {
                     try {
                       await zunoNativePlayback.removeDownload({ id: cachedTrack.id });
                       setOfflineCatalogTracks((previous) => previous.filter((track) => track.id !== cachedTrack.id));
                       setYoutubeMusicTracks((previous) => previous.map((track) => track.id === cachedTrack.id
+                        ? { ...track, offlineCached: false, audioUrl: undefined }
+                        : track));
+                      setRemoteTracks((previous) => previous.map((track) => track.id === cachedTrack.id
                         ? { ...track, offlineCached: false, audioUrl: undefined }
                         : track));
                       setDownloads((previous) => previous.filter((download) => download.trackId !== cachedTrack.id));
