@@ -233,6 +233,13 @@ jobs:
           fi
           echo "ZUNO_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
           echo "VITE_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Validate YouTube API key is available to Vite
+        shell: bash
+        run: |
+          if [[ -z "${VITE_YOUTUBE_API_KEY:-}" ]]; then
+            echo "::error::Missing GitHub Actions secret VITE_YOUTUBE_API_KEY. Add it under Settings > Secrets and variables > Actions, then rerun the release build."
+            exit 1
+          fi
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
       - name: Type-check
