@@ -171,7 +171,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           aria-live="polite"
           className={`rounded-xl border px-3.5 py-3 text-xs ${darkMode ? 'border-white/10 bg-white/[0.04]' : 'border-slate-200 bg-white'}`}
         >
-          {remoteLoading ? tr('Canlı müzik katalogları aranıyor…') : `${tr('Çevrimiçi müzik kaynağı:')} ${remoteError}`}
+          {remoteLoading ? tr('YouTube Music kataloğu aranıyor…') : `${tr('Çevrimiçi müzik kaynağı:')} ${remoteError}`}
         </div>
       )}
 
@@ -272,28 +272,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                           {track.title}
                         </div>
                         <div className="truncate text-xs opacity-65">
-                          {track.artist} · {track.provider === 'audius' ? 'Audius' : track.album} ·{' '}
+                          {track.artist} · {track.album} ·{' '}
                           <span className="tabular-nums">{formatDuration(track.durationSec)}</span>
                         </div>
                       </div>
                     </button>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      {track.provider === 'audius' && !track.downloadable ? (
-                        <span className="px-2 text-[10px] font-medium opacity-50" title={tr("Sanatçı indirmeye izin vermiyor")}>
-                          {tr("İndirme kapalı")}
-                        </span>
-                      ) : (
-                        <DownloadActionButton
-                          status={dl?.status}
-                          progress={dl?.progress}
-                          onTrigger={() => onDownloadTrack(track)}
-                          accentColor={accentColor}
-                          shapeId={knobShape}
-                          compact
-                          ariaLabel={`${track.title} indir`}
-                        />
-                      )}
+                      <DownloadActionButton
+                        status={dl?.status}
+                        progress={dl?.progress}
+                        onTrigger={() => onDownloadTrack(track)}
+                        accentColor={accentColor}
+                        shapeId={knobShape}
+                        compact
+                        ariaLabel={`${track.title} indir`}
+                      />
                       <TrackContextMenu
                         track={track}
                         isFavorite={isFav}

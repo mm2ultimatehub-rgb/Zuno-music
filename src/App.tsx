@@ -39,7 +39,6 @@ import {
 import { formatDuration, getNextTrackId } from './utils/zunoLogic';
 import { zunoAudioEngine } from './utils/audioEngine';
 import { createAudioId, deleteAudioFile, fetchAudioBlob, listAudioFiles, readAudioDuration, saveAudioFile } from './utils/localAudioLibrary';
-import { getTrendingAudiusTracks, searchAudiusTracks } from './utils/audiusApi';
 import { loadYouTubeMusicHome, resolveYouTubeMusicAudioStream, searchYouTubeMusic, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
 import {
   isAndroidNativePlayback,
@@ -156,9 +155,6 @@ export default function App() {
 
   const [localTracks, setLocalTracks] = useState<Track[]>([]);
   const [offlineCatalogTracks, setOfflineCatalogTracks] = useState<Track[]>([]);
-  const [remoteTracks, setRemoteTracks] = useState<Track[]>([]);
-  const [audiusLoading, setAudiusLoading] = useState(false);
-  const [audiusError, setAudiusError] = useState<string | null>(null);
   const [youtubeSearchQuery, setYoutubeSearchQuery] = useState('');
   const [youtubeMusicTracks, setYoutubeMusicTracks] = useState<Track[]>([]);
   const [youtubeMusicAlbums, setYoutubeMusicAlbums] = useState<Album[]>([]);
@@ -170,15 +166,13 @@ export default function App() {
   const [selectedYoutubeVideo, setSelectedYoutubeVideo] = useState<YouTubeVideo | null>(null);
   const allTracks = useMemo(() => {
     const offlineById = new Map(offlineCatalogTracks.map((track) => [track.id, track]));
-    const onlineIds = new Set(remoteTracks.map((track) => track.id));
     const youtubeIds = new Set(youtubeMusicTracks.map((track) => track.id));
     return [
       ...youtubeMusicTracks.map((track) => offlineById.get(track.id) || track),
-      ...remoteTracks.map((track) => offlineById.get(track.id) || track),
       ...localTracks,
-      ...offlineCatalogTracks.filter((track) => !onlineIds.has(track.id) && !youtubeIds.has(track.id)),
+      ...offlineCatalogTracks.filter((track) => !youtubeIds.has(track.id)),
     ];
-  }, [localTracks, offlineCatalogTracks, remoteTracks, youtubeMusicTracks]);
+  }, [localTracks, offlineCatalogTracks, youtubeMusicTracks]);
   const downloadControllersRef = useRef<Map<string, AbortController>>(new Map());
   const youtubePlaybackRequestRef = useRef(0);
   const nativeForegroundWarningTrackRef = useRef('');
@@ -235,8 +229,8 @@ export default function App() {
           artists.set(track.artist, {
             id: `artist-${track.provider || 'local'}-${track.artist.toLocaleLowerCase('tr-TR').replace(/[^a-z0-9]+/g, '-')}`,
             name: track.artist,
-            genre: track.provider === 'audius' ? 'Audius' : track.provider === 'youtube-music' ? 'YouTube Music' : 'Yerel müzik',
-            monthlyListeners: track.provider === 'audius' ? 'Audius kataloğu' : track.provider === 'youtube-music' ? 'YouTube Music' : 'Cihazındaki müzik',
+            genre: 'Yerel müzik',
+            monthlyListeners: 'Cihazındaki müzik',
             coverUrl: track.coverUrl,
           });
         }
@@ -375,8 +369,6 @@ export default function App() {
     };
     if (snapshot.track.provider === 'youtube-music') {
       setYoutubeMusicTracks(updateProviderCatalog);
-    } else {
-      setRemoteTracks(updateProviderCatalog);
     }
     setOfflineCatalogTracks((previous) => completed
       ? mergeCatalogItems([cachedTrack], previous)
@@ -405,9 +397,6 @@ export default function App() {
       setDownloads((previous) => previous.filter((item) => item.trackId !== id));
       setOfflineCatalogTracks((previous) => previous.filter((track) => track.id !== id));
       setYoutubeMusicTracks((previous) => previous.map((track) => track.id === id
-        ? { ...track, offlineCached: false, audioUrl: undefined }
-        : track));
-      setRemoteTracks((previous) => previous.map((track) => track.id === id
         ? { ...track, offlineCached: false, audioUrl: undefined }
         : track));
     }).then((listener) => {
@@ -745,40 +734,6 @@ export default function App() {
     const t = window.setTimeout(() => setToastMessage(null), 2800);
     return () => window.clearTimeout(t);
   }, [toastMessage]);
-
-  // Load live indie music charts on Home and search Audius as the user types.
-  useEffect(() => {
-    if (activeTab !== 'home' && activeTab !== 'discover') return;
-    const controller = new AbortController();
-    const query = activeTab === 'discover' ? searchQuery.trim() : '';
-    setAudiusLoading(true);
-    setAudiusError(null);
-
-    const timer = window.setTimeout(() => {
-      const request = query
-        ? searchAudiusTracks(query, { signal: controller.signal, limit: 30 })
-        : getTrendingAudiusTracks({ signal: controller.signal, limit: 30 });
-      void request.then((tracks) => {
-        setRemoteTracks((previous) => {
-          const merged = new Map(tracks.map((track) => [track.id, track]));
-          previous.forEach((track) => {
-            if (!merged.has(track.id)) merged.set(track.id, track);
-          });
-          return [...merged.values()].slice(0, 150);
-        });
-      }).catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setAudiusError(error instanceof Error ? error.message : 'Audius kataloğu yüklenemedi.');
-      }).finally(() => {
-        if (!controller.signal.aborted) setAudiusLoading(false);
-      });
-    }, query ? 350 : 900);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [activeTab, searchQuery]);
 
   // Home loads YouTube Music's real personalised home feed, then supplements it
   // with public popular/new-music shelves so the first screen has a useful catalogue.
@@ -1514,10 +1469,6 @@ export default function App() {
         }
         return;
       }
-      if (track.provider === 'audius' && !track.downloadable) {
-        showToast('Bu parçanın sanatçısı indirmeye izin vermiyor. Çevrimiçi dinleyebilirsin.');
-        return;
-      }
       if (!track.downloadUrl) {
         if (track.isLocal && track.audioFileId) {
           const size = track.fileSizeMb;
@@ -1534,45 +1485,6 @@ export default function App() {
           showToast(`${track.title} zaten bu cihazda saklanıyor`);
         } else {
           showToast('Bu parça için gerçek ses bağlantısı henüz eklenmedi; sahte indirme başlatılmadı.');
-        }
-        return;
-      }
-
-      if (track.provider === 'audius' && isAndroidNativePlayback()) {
-        const stream = {
-          url: track.downloadUrl,
-          mimeType: 'audio/mpeg',
-          bitrate: 0,
-          userAgent: 'ZUNO Music Android',
-          requestHeaders: {},
-        };
-        const nativeItem: DownloadItem = {
-          id: track.id,
-          trackId: track.id,
-          status: 'queued',
-          progress: existing?.progress || 0,
-          downloadedMb: existing?.downloadedMb || 0,
-          totalMb: existing?.totalMb || 0,
-          addedAt: existing?.addedAt || Date.now(),
-        };
-        setDownloads((previous) => [
-          nativeItem,
-          ...previous.filter((download) => download.trackId !== track.id),
-        ]);
-
-        try {
-          if (existing?.status === 'paused' || existing?.status === 'error') {
-            await zunoNativePlayback.resumeDownload({ id: track.id, track, stream });
-          } else {
-            await zunoNativePlayback.downloadTrack({ track, stream });
-          }
-          showToast('Android arka plan indirmesine eklendi: ' + track.title);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Android indirme servisi başlatılamadı.';
-          setDownloads((previous) => previous.map((item) => item.trackId === track.id
-            ? { ...item, status: 'error', errorMessage: message }
-            : item));
-          showToast(track.title + ' indirilemedi: ' + message);
         }
         return;
       }
@@ -1998,8 +1910,8 @@ export default function App() {
                 artists={libraryArtists}
                 playlists={playlists}
                 downloads={downloads}
-                remoteLoading={audiusLoading || youtubeMusicLoading}
-                remoteError={youtubeMusicError || (youtubeMusicTracks.length === 0 ? audiusError : null)}
+                remoteLoading={youtubeMusicLoading}
+                remoteError={youtubeMusicError}
                 favoriteIds={favorites}
                 query={searchQuery}
                 onQueryChange={(query) => {
@@ -2107,7 +2019,7 @@ export default function App() {
                 onTogglePause={(dlId) => {
                   const item = downloads.find((download) => download.id === dlId);
                   const track = item && allTracks.find((candidate) => candidate.id === item.trackId);
-                  if ((track?.provider === 'youtube-music' || track?.provider === 'audius') && isAndroidNativePlayback()) {
+                  if (track?.provider === 'youtube-music' && isAndroidNativePlayback()) {
                     if (item?.status === 'paused' || item?.status === 'error') {
                       // Re-resolve the short-lived stream before retrying a paused/failed item.
                       void handleDownloadTrack(track);
@@ -2134,14 +2046,11 @@ export default function App() {
                   downloadControllersRef.current.get(dlId)?.abort();
                   const item = downloads.find((download) => download.id === dlId);
                   const cachedTrack = item && allTracks.find((track) => track.id === item.trackId);
-                  if ((cachedTrack?.provider === 'youtube-music' || cachedTrack?.provider === 'audius') && isAndroidNativePlayback()) {
+                  if (cachedTrack?.provider === 'youtube-music' && isAndroidNativePlayback()) {
                     try {
                       await zunoNativePlayback.removeDownload({ id: cachedTrack.id });
                       setOfflineCatalogTracks((previous) => previous.filter((track) => track.id !== cachedTrack.id));
                       setYoutubeMusicTracks((previous) => previous.map((track) => track.id === cachedTrack.id
-                        ? { ...track, offlineCached: false, audioUrl: undefined }
-                        : track));
-                      setRemoteTracks((previous) => previous.map((track) => track.id === cachedTrack.id
                         ? { ...track, offlineCached: false, audioUrl: undefined }
                         : track));
                       setDownloads((previous) => previous.filter((download) => download.trackId !== cachedTrack.id));
