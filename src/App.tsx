@@ -204,6 +204,8 @@ export default function App() {
 
   // Playback State
   const [queue, setQueue] = useState<string[]>([]);
+  const [youtubeMusicQueue, setYoutubeMusicQueue] = useState<Track[]>([]);
+  const [youtubeMusicQueueIndex, setYoutubeMusicQueueIndex] = useState(0);
   const [activeTrackId, setActiveTrackId] = useState('');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
@@ -960,20 +962,6 @@ export default function App() {
   const handlePlayTrack = useCallback(
     (track: Track, contextIds?: string[]) => {
       if (track.provider === 'youtube-music' && track.providerTrackId) {
-        const resolvedTrack = allTracks.find((item) => item.id === track.id) || track;
-        if (activeTrackId === track.id && resolvedTrack.audioUrl) {
-          if (nativePlaybackActive) {
-            const action = isPlaying ? zunoNativePlayback.pause() : zunoNativePlayback.resume();
-            void action.then(() => setIsPlaying(!isPlaying)).catch(() => showToast('Oynatma kontrolü başarısız oldu.'));
-          } else if (isPlaying) {
-            zunoAudioEngine.pause();
-            setIsPlaying(false);
-          } else {
-            const resumed = zunoAudioEngine.resume(track, currentTimeSec);
-            setIsPlaying(resumed);
-          }
-          return;
-        }
         void startYouTubeMusicTrack(track, contextIds);
         return;
       }
