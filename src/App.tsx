@@ -183,6 +183,10 @@ export default function App() {
   const youtubePlaybackRequestRef = useRef(0);
   const nativeForegroundWarningTrackRef = useRef('');
   const nativePlaybackStartedAtRef = useRef(0);
+  const nativePlaybackRecoveryAttemptsRef = useRef<Set<string>>(new Set());
+  const startYouTubeMusicTrackRef = useRef<
+    (track: Track, contextIds?: string[], isRecovery?: boolean) => void
+  >(() => undefined);
   const handleSkipRef = useRef<(direction: 'next' | 'prev') => void>(() => undefined);
 
   const [favorites, setFavorites] = useState<string[]>(initial.favorites);
@@ -926,8 +930,9 @@ export default function App() {
   }, [showToast]);
 
   const startYouTubeMusicTrack = useCallback(
-    async (track: Track, contextIds?: string[]) => {
+    async (track: Track, contextIds?: string[], isRecovery = false) => {
       const requestId = ++youtubePlaybackRequestRef.current;
+      if (!isRecovery) nativePlaybackRecoveryAttemptsRef.current.delete(track.id);
       nativeForegroundWarningTrackRef.current = '';
       nativePlaybackStartedAtRef.current = 0;
 
@@ -1052,6 +1057,12 @@ export default function App() {
     },
     [allTracks, nativePlaybackActive, showToast, youtubeMusicTracks]
   );
+
+  useEffect(() => {
+    startYouTubeMusicTrackRef.current = (track, contextIds, isRecovery) => {
+      void startYouTubeMusicTrack(track, contextIds, isRecovery);
+    };
+  }, [startYouTubeMusicTrack]);
 
   const seekPlayback = useCallback((seconds: number) => {
     if (nativePlaybackActive) {
@@ -1405,9 +1416,29 @@ export default function App() {
 
           if (state.errorMessage) {
             const failedTrack = allTracks.find((item) => item.id === activeTrackId);
+            if (
+              failedTrack?.provider === 'youtube-music' &&
+              Boolean(failedTrack.providerTrackId) &&
+              !nativePlaybackRecoveryAttemptsRef.current.has(failedTrack.id)
+            ) {
+              const failedRequestId = youtubePlaybackRequestRef.current;
+              nativePlaybackRecoveryAttemptsRef.current.add(failedTrack.id);
+              setNativePlaybackActive(false);
+              setIsPlaying(false);
+              nativePlaybackStartedAtRef.current = 0;
+              showToast('YouTube ses bağlantısı yenileniyor; parça bir kez daha deneniyor…');
+              void zunoNativePlayback.stop().catch(() => undefined).then(() => {
+                // Do not let a late recovery replace a track the user just selected.
+                if (youtubePlaybackRequestRef.current !== failedRequestId) return;
+                startYouTubeMusicTrackRef.current(failedTrack, undefined, true);
+              });
+              return;
+            }
+
             setNativePlaybackActive(false);
             setIsPlaying(false);
             setActiveTrackId('');
+            nativePlaybackStartedAtRef.current = 0;
             void zunoNativePlayback.stop().catch(() => undefined);
             showToast(`Android ses oynatıcısı hata verdi: ${state.errorMessage}`);
             return;
