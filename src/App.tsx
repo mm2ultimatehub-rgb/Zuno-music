@@ -2301,6 +2301,7 @@ export default function App() {
         }}
         onPrevious={() => handleSkip('prev')}
         onNext={() => handleSkip('next')}
+        onPlaybackStateChange={(playing) => setIsPlaying(playing)}
       />
       {/* Album Detail Sheet/Modal */}
       <AlbumModal
