@@ -61,14 +61,14 @@ fs.writeFileSync(variablesPath, variables);
 
 let gradle = fs.readFileSync(appGradlePath, 'utf8');
 
-const compileSdkAssignment = /compileSdk\\s*=\\s*rootProject\\.ext\\.compileSdkVersion/;
+const compileSdkAssignment = /compileSdk\s*=\s*rootProject\.ext\.compileSdkVersion/;
 if (compileSdkAssignment.test(gradle)) {
   gradle = gradle.replace(compileSdkAssignment, 'compileSdk = 37');
-} else if (!/compileSdk\\s*=\\s*37/.test(gradle)) {
-  const androidConfigForSdk = locateBlock(gradle, /android\\s*\\{/);
+} else if (!/compileSdk\s*=\s*37/.test(gradle)) {
+  const androidConfigForSdk = locateBlock(gradle, /android\s*\{/);
   if (!androidConfigForSdk) throw new Error('Could not locate Android configuration to set compileSdk 37.');
   gradle = gradle.slice(0, androidConfigForSdk.open + 1)
-    + "\\n    compileSdk = 37\\n"
+    + "\n    compileSdk = 37\n"
     + gradle.slice(androidConfigForSdk.open + 1);
 }
 
