@@ -809,11 +809,15 @@ function uniqueById<T extends { id: string }>(items: T[]): T[] {
 
 export async function searchYouTubeMusic(
   query: string,
-  options: { signal?: AbortSignal } = {},
+  options: {
+    signal?: AbortSignal;
+    type?: 'all' | 'song' | 'video' | 'album' | 'artist' | 'playlist';
+  } = {},
 ): Promise<YouTubeMusicSearchResults> {
   const normalized = query.trim();
   if (normalized.length < 2) return { tracks: [], albums: [], artists: [] };
-  const cacheKey = normalized.toLocaleLowerCase('tr-TR');
+  const searchType = options.type || 'all';
+  const cacheKey = normalized.toLocaleLowerCase('tr-TR') + '::' + searchType;
   const cached = searchCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
@@ -822,11 +826,21 @@ export async function searchYouTubeMusic(
 
   const pending = (async () => {
     try {
+      if (options.signal?.aborted) {
+        throw new DOMException('The request was cancelled.', 'AbortError');
+      }
       const client = await getMusicClient();
       const [mixed, artistsResponse] = await Promise.all([
-        client.music.search(normalized),
-        client.music.search(normalized, { type: 'artist' }).catch(() => null),
+        searchType === 'all'
+          ? client.music.search(normalized)
+          : client.music.search(normalized, { type: searchType }),
+        searchType === 'all'
+          ? client.music.search(normalized, { type: 'artist' }).catch(() => null)
+          : Promise.resolve(null),
       ]);
+      if (options.signal?.aborted) {
+        throw new DOMException('The request was cancelled.', 'AbortError');
+      }
       const mixedResponse = mixed as unknown as MusicSearchResponse;
       const artistResponse = artistsResponse as unknown as MusicSearchResponse | null;
       const mixedItems = collectMusicItems(mixedResponse.page, new Set(['artist', 'song', 'video', 'album']));
@@ -912,8 +926,10 @@ export async function loadYouTubeMusicHome(
     const feedPageItems = homeFeed
       ? collectMusicItems(homeFeed.page, acceptedTypes)
       : [];
+    // Include deeper shelves, where YouTube Music places more album releases
+    // and artist recommendations below the initial song rows.
     const feedShelves = homeFeed
-      ? iterableItems((homeFeed as unknown as { shelves?: unknown }).shelves).slice(0, 10)
+      ? iterableItems((homeFeed as unknown as { shelves?: unknown }).shelves).slice(0, 14)
       : [];
     const feedShelfItems: RawMusicItem[] = [];
     const feedSections = feedShelves
@@ -952,8 +968,14 @@ export async function loadYouTubeMusicHome(
     // The live home feed can be very short for a new or unsigned-in session.
     // Fill it with real YouTube Music search shelves rather than invented tracks.
     const needsMoreSongs = feedTracks.length < 48 || feedSections.length < 4;
-    const needsMoreAlbums = feedAlbums.length < 10;
-    const supplementQueries = [
+    const needsMoreAlbums = feedAlbums.length < 12;
+    const needsMoreArtists = feedArtists.length < 10;
+    const supplementQueries: Array<{
+      key: string;
+      query: string;
+      title: string;
+      type?: 'song' | 'video' | 'album' | 'artist' | 'playlist';
+    }> = [
       ...(needsMoreSongs ? [
         { key: 'popular', query: 'popular songs', title: 'Popüler parçalar' },
         { key: 'new', query: 'new music', title: 'Yeni müzikler' },
@@ -961,13 +983,19 @@ export async function loadYouTubeMusicHome(
         { key: 'azerbaijani', query: 'Azerbaijani music hits', title: 'Azerbaycan hitleri' },
       ] : []),
       ...(needsMoreAlbums ? [
-        { key: 'popular-albums', query: 'popular music albums', title: 'Popüler albümler' },
-        { key: 'new-albums', query: 'new music albums', title: 'Yeni albümler' },
+        { key: 'popular-albums', query: 'popular music albums', title: 'Popüler albümler', type: 'album' },
+        { key: 'new-albums', query: 'new music albums', title: 'Yeni albümler', type: 'album' },
+      ] : []),
+      ...(needsMoreArtists ? [
+        { key: 'popular-artists', query: 'popular music artists', title: 'Öne çıkan sanatçılar', type: 'artist' },
       ] : []),
     ];
 
     const supplementResults = await Promise.allSettled(
-      supplementQueries.map((item) => searchYouTubeMusic(item.query)),
+      supplementQueries.map((item) => searchYouTubeMusic(item.query, {
+        signal: options.signal,
+        type: item.type || 'all',
+      })),
     );
     throwIfAborted();
 
