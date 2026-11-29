@@ -1368,6 +1368,10 @@ export default function App() {
 
   const handleDownloadTrack = useCallback(
     async (track: Track) => {
+      if (track.provider === 'youtube-music') {
+        showToast('YouTube içerikleri ZUNO üzerinden MP3 olarak indirilemez veya çevrimdışı saklanamaz. İndirme hakkın olan ses dosyalarını Kütüphane’ye ekleyebilirsin.');
+        return;
+      }
       const existing = downloads.find((item) => item.trackId === track.id);
       if (existing?.status === 'completed') {
         showToast(`${track.title} çevrimdışı kullanıma hazır`);
@@ -1382,11 +1386,6 @@ export default function App() {
         }
         return;
       }
-      if (track.provider === 'youtube-music') {
-        showToast('YouTube videoları ZUNO içinde MP3 olarak indirilemez veya çevrimdışı saklanamaz. İndirme hakkın olan ses dosyalarını Kütüphane’ye ekleyebilirsin.');
-        return;
-      }
-
       if (!track.downloadUrl) {
         if (track.isLocal && track.audioFileId) {
           const size = track.fileSizeMb;
