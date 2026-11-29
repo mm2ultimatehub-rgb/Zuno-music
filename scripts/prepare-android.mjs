@@ -38,7 +38,7 @@ const rootGradlePath = path.resolve('android/build.gradle');
 let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
 rootGradle = rootGradle.replace(
   /com\.android\.tools\.build:gradle:[0-9.]+/,
-  'com.android.tools.build:gradle:9.5.1',
+  'com.android.tools.build:gradle:8.13.2',
 );
 
 const rootBuildscript = locateBlock(rootGradle, /buildscript\s*\{/);
@@ -50,7 +50,7 @@ if (!rootGradle.includes('kotlin-gradle-plugin')) {
     throw new Error('Could not find the root Gradle buildscript dependencies for the native Kotlin resolver.');
   }
   rootGradle = rootGradle.slice(0, rootBuildscriptDependencies.close)
-    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'\n"
+    + "\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.20'\n"
     + rootGradle.slice(rootBuildscriptDependencies.close);
 }
 
@@ -60,13 +60,13 @@ const wrapperPropertiesPath = path.resolve('android/gradle/wrapper/gradle-wrappe
 let wrapperProperties = fs.readFileSync(wrapperPropertiesPath, 'utf8');
 wrapperProperties = wrapperProperties.replace(
   /distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/,
-  'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip',
+  'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.3-bin.zip',
 );
 fs.writeFileSync(wrapperPropertiesPath, wrapperProperties);
 
 const variablesPath = path.resolve('android/variables.gradle');
 let variables = fs.readFileSync(variablesPath, 'utf8');
-variables = variables.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 37');
+variables = variables.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 36');
 variables = variables.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
 fs.writeFileSync(variablesPath, variables);
 
@@ -177,7 +177,7 @@ apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
     namespace 'moe.rukamori.archivetune.morideobfuscator'
-    compileSdkVersion 37
+    compileSdk 36
 
     defaultConfig {
         minSdkVersion 26
@@ -188,13 +188,21 @@ android {
         targetCompatibility JavaVersion.VERSION_21
     }
 
+    // The upstream library keeps Kotlin under src/main/kotlin; wire that
+    // directory into the Android source set so those files are compiled.
+    sourceSets {
+        main {
+            java.srcDirs += 'src/main/kotlin'
+        }
+    }
+
     kotlinOptions {
         jvmTarget = '21'
     }
 }
 
 dependencies {
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
     implementation 'com.squareup.okhttp3:okhttp:5.5.1'
     implementation 'io.github.dokar3:quickjs-kt:1.0.18'
 }
