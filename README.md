@@ -24,7 +24,7 @@ ZUNO Music, telefon, tablet ve masaüstünde aynı özgün ZUNO arayüzünü kul
 - youtubei.js tabanlı çoklu istemci akışı çözümleme; kısa ömürlü ses bağlantılarını kalıcı katalog verisi olarak saklamama
 - Android'de ZUNO'ya ait Media3 oynatım servisi, bildirim/ekran kilidi kontrolleri ve arka planda devam eden oynatma
 - Android Media3 kuyruk, tekrar, karıştırma, ses seviyesi ve desteklenen cihazlarda bas güçlendirme
-- Android'de Media3 indirme yöneticisiyle kalıcı çevrimdışı ses önbelleği; indirme durumu, duraklatma, devam ettirme ve kaldırma
+- Audius'un indirmeye izin verdiği parçalar için Android Media3 tabanlı kalıcı indirme kuyruğu; ilerleme, duraklatma, devam ettirme ve kaldırma
 - Cihazdan ses dosyası içe aktarma, yerel kütüphane ve gerçek ses oynatma
 - Audius canlı kataloğunda arama ve desteklenen parçaları akış olarak oynatma
 - Favoriler, çalma listeleri, dinleme geçmişi ve ayarlar için isteğe bağlı Supabase eşitlemesi
@@ -32,9 +32,9 @@ ZUNO Music, telefon, tablet ve masaüstünde aynı özgün ZUNO arayüzünü kul
 
 ## Oynatma ve çevrimdışı kullanım
 
-Android'de katalog ve akış çözümleme uygulamanın youtubei.js tabanlı istemci katmanında yapılır. Çözümlenen geçici HTTPS ses akışı, istek başlıklarıyla birlikte ZUNO'nun yerel Media3 foreground oynatıcısına verilir. Böylece WebView ekranı kapansa veya uygulama arka plana geçse bile oynatma Android medya servisi tarafından yönetilir.
+Android'de YouTube Music ses çözümlemesi önce sabitlenmiş `ZUNO-Obfuscator` QuickJS modülünde denenir; gerekirse player-enabled youtubei.js istemcisi ikinci deneme yapar. Çözümlenen geçici HTTPS ses akışı ve istek başlıkları ZUNO'nun yerel Media3 foreground oynatıcısına verilir. Böylece WebView ekranı kapansa veya uygulama arka plana geçse bile oynatma Android medya servisi tarafından yönetilir.
 
-YouTube Music çevrimdışı indirmeleri Media3 DownloadManager tarafından cihazın özel depolama alanına alınır. Aynı kararlı parça kimliği indirme önbelleği ile oynatma kaynağında kullanılır. İndirmeler ayrı MP3 dışa aktarma dosyaları değildir; ZUNO içinde çevrimdışı oynatılmak üzere saklanır. YouTube'un imzalı akış URL'leri süreli olduğundan, yeni indirme veya yeniden deneme başlatılırken taze akış çözülür.
+Çevrimdışı indirme yalnızca Audius API'sinin indirmeye izin verdiğini açıkça belirttiği parçalar için Media3 DownloadManager üzerinden yapılır. İndirmeler ZUNO'nun özel depolama alanında kalır ve uygulama açıldığında kuyruk durumu geri yüklenir. YouTube Music ses akışları ZUNO Music'te çevrim içi oynatılır; YouTube Music'in Premium çevrimdışı indirme özelliği resmî YouTube Music uygulamasına aittir. Yerel olarak içe aktarılan dosyalar ise cihazda kalır.
 
 Cihazdan içe aktarılan dosyalar ve çevrimdışı ses önbelleği cihazda kalır; Supabase'e yüklenmez. Supabase yalnızca uygulama kütüphanesinin desteklenen metadata ve ayarlarını eşitler. Genel YouTube Music katalog araması Google hesabının kişisel beğenilerini veya özel çalma listelerini içermez.
 
