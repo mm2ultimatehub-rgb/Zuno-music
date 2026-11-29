@@ -1810,6 +1810,7 @@ export default function App() {
                 catalogSections={youtubeMusicHomeSections}
                 tracks={allTracks}
                 albums={libraryAlbums}
+                artists={youtubeMusicArtists}
                 recentTrackIds={recentIds}
                 activeTrack={activeTrack}
                 isPlaying={isPlaying}
