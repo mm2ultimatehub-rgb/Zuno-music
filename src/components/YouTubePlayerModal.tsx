@@ -131,7 +131,7 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({
   };
 
   const playerFrame = (
-    <div className={expanded ? 'aspect-video w-full bg-black' : 'h-[200px] w-full bg-black'}>
+    <div className={expanded ? 'aspect-video min-h-[200px] w-full bg-black' : 'h-[200px] w-full bg-black'}>
       <iframe
         ref={iframeRef}
         key={video.videoId}
@@ -204,14 +204,9 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({
                 <span className="block text-xs text-white/55">
                   {tr('Resmî YouTube oynatıcısı · YouTube kontrolleri, reklamları ve yayın koşulları korunur.')}
                 </span>
-                <a
-                  href={'https://music.youtube.com/watch?v=' + encodeURIComponent(video.videoId)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-1 inline-block text-xs font-semibold text-white/80 underline underline-offset-4"
-                >
-                  {tr("YouTube Music'te aç")}
-                </a>
+                <span className="mt-1 block text-[10px] text-white/45">
+                  {tr('Şarkıyı ve tüm yayın kontrollerini YouTube oynatıcısından yönetebilirsin.')}
+                </span>
               </div>
               {onPrevious && (
                 <button type="button" onClick={onPrevious} className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/15" aria-label={tr('Önceki parça')}>
@@ -257,9 +252,7 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({
         {playerFrame}
         <div className="flex items-center justify-between gap-2 px-3 py-2 text-[10px] text-white/55">
           <span>{tr('Oynatma için YouTube video penceresi görünür kalır.')}</span>
-          <a href={'https://music.youtube.com/watch?v=' + encodeURIComponent(video.videoId)} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-white/80 underline underline-offset-2">
-            YouTube Music
-          </a>
+          <span className="shrink-0">{tr('Resmî YouTube oynatıcısı')}</span>
         </div>
       </div>
     </div>
