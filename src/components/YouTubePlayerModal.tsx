@@ -8,13 +8,16 @@ interface YouTubePlayerModalProps {
   onStop: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
+  onPlaybackStateChange?: (playing: boolean) => void;
 }
 
 const YOUTUBE_ORIGIN = 'https://www.youtube.com';
 
-export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, onStop, onPrevious, onNext }) => {
+export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, onStop, onPrevious, onNext, onPlaybackStateChange }) => {
   const tr = useTranslation();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const playbackStateCallbackRef = useRef(onPlaybackStateChange);
+  playbackStateCallbackRef.current = onPlaybackStateChange;
   const [expanded, setExpanded] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playerError, setPlayerError] = useState(false);
@@ -32,6 +35,7 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
     setIsPlaying(false);
     setPlayerError(false);
     setAutoplayBlocked(false);
+    playbackStateCallbackRef.current?.(false);
     setExpanded(true);
 
     const handlePlayerMessage = (event: MessageEvent) => {
@@ -46,16 +50,18 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
         setIsPlaying(false);
         setPlayerError(true);
         setAutoplayBlocked(false);
+        playbackStateCallbackRef.current?.(false);
         return;
       }
       if (message.event === 'onAutoplayBlocked') {
         setIsPlaying(false);
         setAutoplayBlocked(true);
+        playbackStateCallbackRef.current?.(false);
         return;
       }
       const state = message.infoDelivery?.playerState ?? message.info?.playerState ?? message.data;
-      if (state === 1) { setIsPlaying(true); setAutoplayBlocked(false); }
-      if (state === 2 || state === 0) setIsPlaying(false);
+      if (state === 1) { setIsPlaying(true); setAutoplayBlocked(false); playbackStateCallbackRef.current?.(true); }
+      if (state === 2 || state === 0) { setIsPlaying(false); playbackStateCallbackRef.current?.(false); }
     };
 
     window.addEventListener('message', handlePlayerMessage);
