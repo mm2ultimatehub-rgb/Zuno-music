@@ -1574,7 +1574,47 @@ export default function App() {
   const handleDeleteLocalTrack = useCallback(async (trackId: string) => {
     const track = localTracks.find((item) => item.id === trackId);
     if (!track) return;
+    const audioFileId = track.audioFileId || track.id;
     try {
+      // Remove a deleted item from Media3's queue before removing its file.
+      if (
+        isAndroidNativePlayback() &&
+        nativePlaybackActive &&
+        activeTrackId !== trackId &&
+        queue.includes(trackId)
+      ) {
+        try {
+          const remainingNativeQueue: NativePlaybackTrack[] = [];
+          for (const id of queue.filter((itemId) => itemId !== trackId).slice(0, 100)) {
+            const queuedTrack = allTracks.find((item) => item.id === id);
+            if (!queuedTrack) continue;
+            let url = queuedTrack.audioUrl?.startsWith('https://')
+              ? queuedTrack.audioUrl
+              : '';
+            if (!url && queuedTrack.audioFileId) {
+              url = (await ensureNativeLocalAudioFile(queuedTrack.audioFileId)).uri;
+            }
+            if (!url) continue;
+            remainingNativeQueue.push({
+              id: queuedTrack.id,
+              url,
+              title: queuedTrack.title,
+              artist: queuedTrack.artist,
+              album: queuedTrack.album,
+              artworkUrl: queuedTrack.coverUrl,
+              userAgent: 'ZUNO Music Android',
+              requestHeaders: {},
+            });
+          }
+          const currentIndex = remainingNativeQueue.findIndex((item) => item.id === activeTrackId);
+          if (currentIndex >= 0 && remainingNativeQueue.length > 0) {
+            await zunoNativePlayback.setQueue({ tracks: remainingNativeQueue, startIndex: currentIndex });
+          }
+        } catch {
+          showToast('Kuyruk güncellenemedi; silinen parça sonraki oynatmada sorun çıkarabilir.');
+        }
+      }
+
       if (activeTrackId === trackId) {
         youtubePlaybackRequestRef.current += 1;
         if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
@@ -1584,10 +1624,11 @@ export default function App() {
         setCurrentTimeSec(0);
         setActiveTrackId('');
       }
+
       if (isAndroidNativePlayback() && track.audioFileId) {
-        await zunoNativePlayback.deleteLocalAudio({ id: track.audioFileId }).catch(() => undefined);
+        await zunoNativePlayback.deleteLocalAudio({ id: audioFileId }).catch(() => undefined);
       }
-      await deleteAudioFile(track.audioFileId || track.id);
+      await deleteAudioFile(audioFileId);
       if (track.audioObjectUrl) URL.revokeObjectURL(track.audioObjectUrl);
       setLocalTracks((previous) => previous.filter((item) => item.id !== trackId));
       setDownloads((previous) => previous.filter((item) => item.trackId !== trackId));
@@ -1602,7 +1643,7 @@ export default function App() {
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Dosya silinemedi.');
     }
-  }, [activeTrackId, localTracks, nativePlaybackActive, showToast]);
+  }, [activeTrackId, allTracks, localTracks, nativePlaybackActive, queue, showToast]);
 
   const navItems: FlowingTabItem[] = [
     { id: 'home', label: t('home', settings.language), icon: <Home className="h-[18px] w-[18px]" /> },
