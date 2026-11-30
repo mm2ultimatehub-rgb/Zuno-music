@@ -1,7 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { App } from '@capacitor/app';
-import { AppLauncher } from '@capacitor/app-launcher';
-import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { Maximize2, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
 import type { YouTubeVideo } from '../utils/youtubeMusicApi';
 import { useTranslation } from '../utils/i18n';
@@ -25,7 +22,6 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
   const [isPlaying, setIsPlaying] = useState(false);
   const [playerError, setPlayerError] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-  const [backgroundPaused, setBackgroundPaused] = useState(false);
 
   const sendPlayerCommand = useCallback((func: 'playVideo' | 'pauseVideo') => {
     iframeRef.current?.contentWindow?.postMessage(
@@ -40,7 +36,6 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
     playbackStateChangeRef.current?.(false);
     setPlayerError(false);
     setAutoplayBlocked(false);
-    setBackgroundPaused(false);
     setExpanded(true);
 
     const handlePlayerMessage = (event: MessageEvent) => {
@@ -73,57 +68,6 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
     return () => window.removeEventListener('message', handlePlayerMessage);
   }, [video?.videoId, video?.playlistId]);
 
-  useEffect(() => {
-    if (!video) return;
-
-    let disposed = false;
-    let appStateListener: PluginListenerHandle | null = null;
-    const pauseForBackground = () => {
-      sendPlayerCommand('pauseVideo');
-      setIsPlaying(false);
-      playbackStateChangeRef.current?.(false);
-      setBackgroundPaused(true);
-    };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') pauseForBackground();
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    void App.addListener('appStateChange', ({ isActive }) => {
-      if (!isActive) pauseForBackground();
-    }).then((handle) => {
-      if (disposed) {
-        void handle.remove();
-      } else {
-        appStateListener = handle;
-      }
-    }).catch(() => {
-      // The document visibility listener remains available on web builds.
-    });
-
-    return () => {
-      disposed = true;
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (appStateListener) void appStateListener.remove();
-    };
-  }, [video?.videoId, video?.playlistId, sendPlayerCommand]);
-
-  const openInYouTubeMusic = async () => {
-    if (!video) return;
-    const url = video.playlistId
-      ? 'https://music.youtube.com/playlist?list=' + encodeURIComponent(video.playlistId)
-      : 'https://music.youtube.com/watch?v=' + encodeURIComponent(video.videoId);
-
-    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
-      try {
-        const result = await AppLauncher.openUrl({ url });
-        if (result.completed) return;
-      } catch {
-        // Fall back to the normal browser link below.
-      }
-    }
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
 
   if (!video || (!video.videoId && !video.playlistId)) return null;
 
@@ -218,21 +162,18 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({ video, o
                   {tr('YouTube oynatıcı bu parçayı başlatamadı. YouTube Music bağlantısını açıp dinlemeyi deneyebilirsin.')}
                 </p>
               )}
-              {backgroundPaused && (
-                <p role="status" className="text-xs text-white/65">
-                  {tr('YouTube oynatımı ZUNO arka plana geçtiği için duraklatıldı. Arka planda dinlemek için YouTube Music uygulamasını aç.')}
-                </p>
-              )}
               <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <span className="block text-xs text-white/55">{tr("Resmî YouTube oynatıcısı · Reklamlar ve yayın hakları YouTube tarafından yönetilir")}</span>
-                <button
-                  type="button"
-                  onClick={() => void openInYouTubeMusic()}
+                <a
+                  href={video.playlistId
+                    ? 'https://music.youtube.com/playlist?list=' + encodeURIComponent(video.playlistId)
+                    : 'https://music.youtube.com/watch?v=' + encodeURIComponent(video.videoId)}
+                  target="_blank" rel="noopener noreferrer"
                   className="mt-1 inline-block text-xs font-semibold text-white/80 underline underline-offset-4"
                 >
                   {tr("YouTube Music'te aç")}
-                </button>
+                </a>
               </div>
               {onPrevious && (
                 <button type="button" onClick={onPrevious} className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/15" aria-label={tr("Önceki parça")}>
