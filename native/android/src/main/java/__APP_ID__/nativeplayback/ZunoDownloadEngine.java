@@ -93,7 +93,6 @@ public final class ZunoDownloadEngine {
             String url = resolved.optString("url", "");
             Uri uri = Uri.parse(url);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
-            String mimeType = resolved.optString("mimeType", "").toLowerCase(java.util.Locale.ROOT);
             boolean authorizedAudiusDownload =
                 "audius".equals(provider) &&
                 track.optBoolean("downloadable", false) &&
