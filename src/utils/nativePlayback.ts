@@ -89,7 +89,6 @@ interface ZunoPlaybackPlugin {
   cancelLocalAudioImport(options: { id: string }): Promise<void>;
   getLocalAudioUri(options: { id: string }): Promise<{ uri: string; sizeBytes: number }>;
   deleteLocalAudio(options: { id: string }): Promise<void>;
-  resolveAudio(options: { videoId: string }): Promise<NativeResolvedAudioStream>;
   downloadTrack(options: { track: Track; stream: NativeResolvedAudioStream }): Promise<void>;
   getDownloads(): Promise<{ downloads: NativeDownloadSnapshot[] }>;
   pauseDownload(options: { id: string }): Promise<void>;
