@@ -2462,6 +2462,7 @@ export default function App() {
           currentTimeSec={currentTimeSec}
           onExpand={() => setPlayerFullscreen(true)}
           onTogglePlay={handleTogglePlay}
+          onPrevious={() => handleSkip('prev')}
           onNext={() => handleSkip('next')}
           accentColor={settings.dynamicPlayerColors ? activeTrack.accentColor : settings.accentColor}
         />
