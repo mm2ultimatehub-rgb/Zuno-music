@@ -81,6 +81,19 @@ export async function listAudioFiles(): Promise<StoredAudioFile[]> {
   }
 }
 
+export async function getAudioFile(id: string): Promise<StoredAudioFile | null> {
+  const database = await openDatabase();
+  try {
+    return await new Promise<StoredAudioFile | null>((resolve, reject) => {
+      const request = database.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(id);
+      request.onsuccess = () => resolve((request.result || null) as StoredAudioFile | null);
+      request.onerror = () => reject(request.error || new Error('Ses dosyası okunamadı.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
 export async function deleteAudioFile(id: string): Promise<void> {
   const database = await openDatabase();
   try {

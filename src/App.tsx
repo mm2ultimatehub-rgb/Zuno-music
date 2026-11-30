@@ -41,9 +41,12 @@ import { zunoAudioEngine } from './utils/audioEngine';
 import { createAudioId, deleteAudioFile, fetchAudioBlob, listAudioFiles, readAudioDuration, saveAudioFile } from './utils/localAudioLibrary';
 import { loadYouTubeMusicHome, searchYouTubeMusic, youtubeVideoFromAlbum, youtubeVideoFromTrack, type YouTubeMusicHomeSection, type YouTubeVideo } from './utils/youtubeMusicApi';
 import {
+  ensureNativeLocalAudioFile,
   isAndroidNativePlayback,
+  waitForNativePlaybackReady,
   zunoNativePlayback,
   type NativeDownloadSnapshot,
+  type NativePlaybackTrack,
 } from './utils/nativePlayback';
 import { ZunoLogo } from './components/ZunoLogo';
 import { FlowingTabs, type FlowingTabItem } from './components/fluid/FlowingTabs';
@@ -420,88 +423,45 @@ export default function App() {
     };
   }, [applyNativeDownloadSnapshot, showToast]);
 
-  // Reconnect the ZUNO UI to an Android MediaSession after the WebView is recreated.
-  // Playback and its native queue belong to Media3, not to the WebView lifecycle.
+  // Reconnect the ZUNO UI to a native MediaSession after the WebView is recreated.
+  // Wait for IndexedDB tracks to hydrate before mapping the native queue back to app tracks.
   useEffect(() => {
     if (!isAndroidNativePlayback()) return;
     let active = true;
 
     void zunoNativePlayback.getState().then((state) => {
-      if (
-        !active ||
-        !state.isServiceCreated ||
-        !state.hasPlayer ||
-        !state.currentMediaId
-      ) return;
-
-      const mapNativeQueueTrack = (item: {
-        id: string;
-        title: string;
-        artist: string;
-        album?: string;
-        artworkUrl?: string;
-      }): Track | null => {
-        if (!item.id.startsWith('youtube-music-')) return null;
-        const providerTrackId = item.id.slice('youtube-music-'.length);
-        if (!/^[A-Za-z0-9_-]{11}$/.test(providerTrackId)) return null;
-        return {
-          id: item.id,
-          title: item.title || 'Şu anda çalıyor',
-          artist: item.artist || 'YouTube Music',
-          album: item.album || '',
-          albumId: 'native-session-' + item.id,
-          durationSec: item.id === state.currentMediaId
-            ? Math.max(0, Math.round((state.durationMs || 0) / 1000))
-            : 0,
-          coverUrl: item.artworkUrl || `${import.meta.env.BASE_URL}zuno-icon.svg`,
-          category: 'songs',
-          accentColor: DEFAULT_SETTINGS.accentColor,
-          ambientColor: '#11151e',
-          bpm: 0,
-          rootNoteHz: 0,
-          fileSizeMb: 0,
-          provider: 'youtube-music',
-          providerTrackId,
-          audioUrl: item.id === state.currentMediaId ? 'native://active-session' : undefined,
-          downloadable: false,
-        };
-      };
+      if (!active || !state.isServiceCreated || !state.hasPlayer || !state.currentMediaId) return;
 
       const restoredQueue = (state.queue || [])
-        .map(mapNativeQueueTrack)
-        .filter((track): track is Track => Boolean(track));
-      let queueTracks = restoredQueue;
-
-      if (!queueTracks.some((track) => track.id === state.currentMediaId)) {
-        const currentTrack = mapNativeQueueTrack({
-          id: state.currentMediaId,
-          title: state.currentTitle || 'Şu anda çalıyor',
-          artist: state.currentArtist || 'YouTube Music',
-          album: state.currentAlbum || '',
-          artworkUrl: state.currentArtworkUrl || '',
-        });
-        if (currentTrack) queueTracks = [currentTrack, ...queueTracks];
+        .map((item) => allTracks.find((track) => track.id === item.id))
+        .filter((track): track is Track => Boolean(
+          track && (track.audioFileId || track.audioUrl?.startsWith('https://'))
+        ));
+      const currentTrack = allTracks.find((track) => track.id === state.currentMediaId);
+      if (
+        currentTrack &&
+        (currentTrack.audioFileId || currentTrack.audioUrl?.startsWith('https://')) &&
+        !restoredQueue.some((track) => track.id === currentTrack.id)
+      ) {
+        restoredQueue.unshift(currentTrack);
       }
+      if (!restoredQueue.length) return;
 
-      if (!queueTracks.length) return;
-      setYoutubeMusicTracks((previous) => mergeCatalogItems(queueTracks, previous));
-      const restoredIds = queueTracks.map((track) => track.id);
+      const restoredIds = restoredQueue.map((track) => track.id);
       setQueue(restoredIds);
-      setYoutubeMusicQueue(queueTracks);
-      setYoutubeMusicQueueIndex(Math.max(0, restoredIds.indexOf(state.currentMediaId)));
-      if (state.repeatMode) setRepeat(state.repeatMode);
-      setShuffle(Boolean(state.shuffleEnabled));
       setActiveTrackId(state.currentMediaId);
       setCurrentTimeSec(Math.max(0, Math.floor((state.positionMs || 0) / 1000)));
       setNativePlaybackActive(true);
       setIsPlaying(Boolean(state.isPlaying || state.playWhenReady));
+      if (state.repeatMode) setRepeat(state.repeatMode);
+      setShuffle(Boolean(state.shuffleEnabled));
       nativePlaybackStartedAtRef.current = Date.now();
     }).catch(() => undefined);
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [allTracks]);
 
   // Import a recognised track from the native ZUNO Android app.
   const handleZunoImportUrl = useCallback((rawUrl: string) => {
@@ -920,7 +880,10 @@ export default function App() {
       setYoutubeMusicQueue(orderedQueue);
       setYoutubeMusicQueueIndex(0);
 
-      if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
+      if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
+        void zunoNativePlayback.stop().catch(() => undefined);
+      }
+      nativePlaybackStartedAtRef.current = 0;
       zunoAudioEngine.pause();
       setNativePlaybackActive(false);
       setActiveTrackId(track.id);
@@ -953,6 +916,96 @@ export default function App() {
     zunoAudioEngine.seek(seconds);
   }, [nativePlaybackActive, showToast]);
 
+  const startNativeTrack = useCallback(async (
+    track: Track,
+    requestId: number,
+    queueIds: string[],
+  ) => {
+    try {
+      nativePlaybackStartedAtRef.current = Date.now();
+      setIsPlaying(false);
+      zunoAudioEngine.pause();
+      let audioUrl = track.audioUrl?.startsWith('https://') ? track.audioUrl : '';
+      if (!audioUrl && track.audioFileId) {
+        showToast('Yerel müzik arka plan oynatmasına hazırlanıyor…');
+        const saved = await ensureNativeLocalAudioFile(track.audioFileId);
+        audioUrl = saved.uri;
+      }
+      if (!audioUrl) {
+        throw new Error('Bu parça Android arka plan oynatması için desteklenen bir ses dosyasına sahip değil.');
+      }
+      if (requestId !== youtubePlaybackRequestRef.current) return;
+
+      await zunoNativePlayback.play({
+        id: track.id,
+        url: audioUrl,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        artworkUrl: track.coverUrl,
+        userAgent: 'ZUNO Music Android',
+        requestHeaders: {},
+      });
+      await waitForNativePlaybackReady(track.id);
+      if (requestId !== youtubePlaybackRequestRef.current) return;
+
+      setNativePlaybackActive(true);
+      setIsPlaying(true);
+      nativePlaybackStartedAtRef.current = Date.now();
+
+      // Populate Media3's native queue so lock-screen and headset next/previous
+      // controls work even after the WebView has been backgrounded.
+      if (queueIds.length > 1) {
+        try {
+          const nativeQueue: NativePlaybackTrack[] = [];
+          for (const id of queueIds.slice(0, 100)) {
+            if (requestId !== youtubePlaybackRequestRef.current) return;
+            const queuedTrack = allTracks.find((item) => item.id === id);
+            if (!queuedTrack) continue;
+
+            let queuedUrl = queuedTrack.audioUrl?.startsWith('https://')
+              ? queuedTrack.audioUrl
+              : '';
+            if (!queuedUrl && queuedTrack.audioFileId) {
+              const saved = await ensureNativeLocalAudioFile(queuedTrack.audioFileId);
+              queuedUrl = saved.uri;
+            }
+            if (!queuedUrl) continue;
+            nativeQueue.push({
+              id: queuedTrack.id,
+              url: queuedUrl,
+              title: queuedTrack.title,
+              artist: queuedTrack.artist,
+              album: queuedTrack.album,
+              artworkUrl: queuedTrack.coverUrl,
+              userAgent: 'ZUNO Music Android',
+              requestHeaders: {},
+            });
+          }
+
+          const startIndex = nativeQueue.findIndex((item) => item.id === track.id);
+          if (
+            requestId === youtubePlaybackRequestRef.current &&
+            startIndex >= 0 &&
+            nativeQueue.length > 1
+          ) {
+            await zunoNativePlayback.setQueue({ tracks: nativeQueue, startIndex });
+          }
+        } catch (queueError) {
+          const message = queueError instanceof Error ? queueError.message : 'Kuyruk hazırlanamadı.';
+          showToast('Parça çalıyor ancak kilit ekranı kuyruğu hazırlanamadı: ' + message);
+        }
+      }
+    } catch (error) {
+      if (requestId !== youtubePlaybackRequestRef.current) return;
+      setNativePlaybackActive(false);
+      setIsPlaying(false);
+      nativePlaybackStartedAtRef.current = 0;
+      const message = error instanceof Error ? error.message : 'Android arka plan oynatması başlatılamadı.';
+      showToast(message);
+    }
+  }, [allTracks, showToast]);
+
   const handlePlayTrack = useCallback(
     (track: Track, contextIds?: string[]) => {
       if (track.provider === 'youtube-music' && track.providerTrackId) {
@@ -961,6 +1014,10 @@ export default function App() {
       }
 
       if (activeTrackId === track.id) {
+        if (!nativePlaybackActive && nativePlaybackStartedAtRef.current > 0) {
+          showToast('Ses oynatması hazırlanıyor…');
+          return;
+        }
         if (nativePlaybackActive) {
           const action = isPlaying ? zunoNativePlayback.pause() : zunoNativePlayback.resume();
           void action.then(() => setIsPlaying(!isPlaying))
@@ -976,13 +1033,13 @@ export default function App() {
       }
 
       const requestId = ++youtubePlaybackRequestRef.current;
-      if (nativePlaybackActive) {
+      if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
         void zunoNativePlayback.stop().catch(() => undefined);
         setNativePlaybackActive(false);
       }
       nativePlaybackStartedAtRef.current = 0;
 
-      if (!track.audioObjectUrl && !track.audioUrl) {
+      if (!track.audioObjectUrl && !track.audioUrl && !track.audioFileId) {
         showToast('Bu parça için oynatılabilir ses kaynağı bulunamadı.');
         return;
       }
@@ -991,8 +1048,16 @@ export default function App() {
       setYoutubeMusicQueue([]);
       const playableContextIds = contextIds?.filter((id) => {
         const item = allTracks.find((candidate) => candidate.id === id);
-        return Boolean(item?.audioObjectUrl || item?.audioUrl);
+        return Boolean(item?.audioObjectUrl || item?.audioUrl || item?.audioFileId);
       });
+      const nativeQueueIds = playableContextIds && playableContextIds.length > 0
+        ? playableContextIds
+        : (contextIds && contextIds.length > 0
+          ? [track.id]
+          : [track.id, ...allTracks
+            .filter((item) => item.id !== track.id && (item.audioObjectUrl || item.audioUrl || item.audioFileId))
+            .map((item) => item.id)]);
+
       if (playableContextIds && playableContextIds.length > 0) {
         setQueue(playableContextIds);
       } else if (contextIds && contextIds.length > 0) {
@@ -1012,31 +1077,14 @@ export default function App() {
       setIsPlaying(false);
       setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
 
-      // Direct HTTPS sources (including completed Media3 downloads) use the same
-      // Android foreground service as YouTube Music, so audio survives WebView exit.
-      if (isAndroidNativePlayback() && track.audioUrl?.startsWith('https://')) {
-        nativePlaybackStartedAtRef.current = Date.now();
-        void zunoNativePlayback.play({
-          id: track.id,
-          url: track.audioUrl,
-          title: track.title,
-          artist: track.artist,
-          album: track.album,
-          artworkUrl: track.coverUrl,
-          userAgent: 'ZUNO Music Android',
-          requestHeaders: {},
-        }).then(() => {
-          if (requestId !== youtubePlaybackRequestRef.current) return;
-          setNativePlaybackActive(true);
-          setIsPlaying(true);
-          nativePlaybackStartedAtRef.current = Date.now();
-        }).catch((error: unknown) => {
-          if (requestId !== youtubePlaybackRequestRef.current) return;
-          setNativePlaybackActive(false);
-          setIsPlaying(false);
-          const message = error instanceof Error ? error.message : 'Android oynatma servisi başlatılamadı.';
-          showToast(message);
-        });
+      // Android's Media3 foreground service plays HTTPS sources and imported
+      // audio copied into ZUNO's private files directory. Blob URLs stay in the
+      // WebView and are never passed to the native player.
+      if (
+        isAndroidNativePlayback() &&
+        (track.audioUrl?.startsWith('https://') || track.audioFileId)
+      ) {
+        void startNativeTrack(track, requestId, nativeQueueIds);
         return;
       }
 
@@ -1050,7 +1098,7 @@ export default function App() {
         return;
       }
     },
-    [activeTrackId, allTracks, currentTimeSec, isPlaying, nativePlaybackActive, showToast, startYouTubeMusicTrack]
+    [activeTrackId, allTracks, currentTimeSec, isPlaying, nativePlaybackActive, showToast, startNativeTrack, startYouTubeMusicTrack]
   );
 
   const handleTogglePlay = useCallback(() => {
@@ -1093,6 +1141,7 @@ export default function App() {
       if (!nextId) {
         youtubePlaybackRequestRef.current += 1;
         if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
+        nativePlaybackStartedAtRef.current = 0;
         setNativePlaybackActive(false);
         zunoAudioEngine.pause();
         setIsPlaying(false);
@@ -1106,34 +1155,21 @@ export default function App() {
       }
 
       youtubePlaybackRequestRef.current += 1;
-      if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
+      if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
+        void zunoNativePlayback.stop().catch(() => undefined);
+      }
+      nativePlaybackStartedAtRef.current = 0;
       setNativePlaybackActive(false);
+      setIsPlaying(false);
       setSelectedYoutubeVideo(null);
       setActiveTrackId(nextTrack.id);
       setCurrentTimeSec(0);
-      if (isAndroidNativePlayback() && nextTrack.audioUrl?.startsWith('https://')) {
+      if (
+        isAndroidNativePlayback() &&
+        (nextTrack.audioUrl?.startsWith('https://') || nextTrack.audioFileId)
+      ) {
         const requestId = youtubePlaybackRequestRef.current;
-        nativePlaybackStartedAtRef.current = Date.now();
-        void zunoNativePlayback.play({
-          id: nextTrack.id,
-          url: nextTrack.audioUrl,
-          title: nextTrack.title,
-          artist: nextTrack.artist,
-          album: nextTrack.album,
-          artworkUrl: nextTrack.coverUrl,
-          userAgent: 'ZUNO Music Android',
-          requestHeaders: {},
-        }).then(() => {
-          if (requestId !== youtubePlaybackRequestRef.current) return;
-          setNativePlaybackActive(true);
-          setIsPlaying(true);
-          nativePlaybackStartedAtRef.current = Date.now();
-        }).catch((error: unknown) => {
-          if (requestId !== youtubePlaybackRequestRef.current) return;
-          setNativePlaybackActive(false);
-          setIsPlaying(false);
-          showToast(error instanceof Error ? error.message : 'Sıradaki parça başlatılamadı.');
-        });
+        void startNativeTrack(nextTrack, requestId, queue);
         setRecentIds((prev) => [nextTrack.id, ...prev.filter((id) => id !== nextTrack.id)].slice(0, 12));
         return;
       }
@@ -1146,7 +1182,7 @@ export default function App() {
       }
       setRecentIds((prev) => [nextTrack.id, ...prev.filter((id) => id !== nextTrack.id)].slice(0, 12));
     },
-    [activeTrack.id, allTracks, currentTimeSec, nativePlaybackActive, queue, repeat, seekPlayback, shuffle, showToast, startYouTubeMusicTrack]
+    [activeTrack.id, allTracks, currentTimeSec, nativePlaybackActive, queue, repeat, seekPlayback, shuffle, showToast, startNativeTrack, startYouTubeMusicTrack]
   );
 
   const handleSetSleepTimer = useCallback(
@@ -1275,11 +1311,14 @@ export default function App() {
           }
 
           if (state.currentMediaId && state.currentMediaId !== activeTrackId) {
+            const changedTrack = allTracks.find((item) => item.id === state.currentMediaId);
             setActiveTrackId(state.currentMediaId);
+            setCurrentTimeSec(Math.floor(state.positionMs / 1000));
             setRecentIds((previous) => [
               state.currentMediaId as string,
               ...previous.filter((id) => id !== state.currentMediaId),
             ].slice(0, 12));
+            if (changedTrack) setSelectedYoutubeVideo(null);
           }
           if (state.playWhenReady) setIsPlaying(true);
           else if (!state.isLoading) setIsPlaying(false);
@@ -1549,15 +1588,65 @@ export default function App() {
   const handleDeleteLocalTrack = useCallback(async (trackId: string) => {
     const track = localTracks.find((item) => item.id === trackId);
     if (!track) return;
+    const audioFileId = track.audioFileId || track.id;
     try {
-      await deleteAudioFile(track.audioFileId || track.id);
-      if (track.audioObjectUrl) URL.revokeObjectURL(track.audioObjectUrl);
+      // Remove a deleted item from Media3's queue before removing its file.
+      if (
+        isAndroidNativePlayback() &&
+        nativePlaybackActive &&
+        activeTrackId !== trackId &&
+        queue.includes(trackId)
+      ) {
+        try {
+          const remainingNativeQueue: NativePlaybackTrack[] = [];
+          for (const id of queue.filter((itemId) => itemId !== trackId).slice(0, 100)) {
+            const queuedTrack = allTracks.find((item) => item.id === id);
+            if (!queuedTrack) continue;
+            let url = queuedTrack.audioUrl?.startsWith('https://')
+              ? queuedTrack.audioUrl
+              : '';
+            if (!url && queuedTrack.audioFileId) {
+              url = (await ensureNativeLocalAudioFile(queuedTrack.audioFileId)).uri;
+            }
+            if (!url) continue;
+            remainingNativeQueue.push({
+              id: queuedTrack.id,
+              url,
+              title: queuedTrack.title,
+              artist: queuedTrack.artist,
+              album: queuedTrack.album,
+              artworkUrl: queuedTrack.coverUrl,
+              userAgent: 'ZUNO Music Android',
+              requestHeaders: {},
+            });
+          }
+          const currentIndex = remainingNativeQueue.findIndex((item) => item.id === activeTrackId);
+          if (currentIndex >= 0 && remainingNativeQueue.length > 0) {
+            await zunoNativePlayback.setQueue({ tracks: remainingNativeQueue, startIndex: currentIndex });
+          }
+        } catch {
+          showToast('Kuyruk güncellenemedi; silinen parça sonraki oynatmada sorun çıkarabilir.');
+        }
+      }
+
       if (activeTrackId === trackId) {
+        youtubePlaybackRequestRef.current += 1;
+        if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
+          void zunoNativePlayback.stop().catch(() => undefined);
+        }
+        setNativePlaybackActive(false);
+        nativePlaybackStartedAtRef.current = 0;
         zunoAudioEngine.pause();
         setIsPlaying(false);
         setCurrentTimeSec(0);
         setActiveTrackId('');
       }
+
+      if (isAndroidNativePlayback() && track.audioFileId) {
+        await zunoNativePlayback.deleteLocalAudio({ id: audioFileId }).catch(() => undefined);
+      }
+      await deleteAudioFile(audioFileId);
+      if (track.audioObjectUrl) URL.revokeObjectURL(track.audioObjectUrl);
       setLocalTracks((previous) => previous.filter((item) => item.id !== trackId));
       setDownloads((previous) => previous.filter((item) => item.trackId !== trackId));
       setQueue((previous) => previous.filter((id) => id !== trackId));
@@ -1571,7 +1660,7 @@ export default function App() {
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Dosya silinemedi.');
     }
-  }, [activeTrackId, localTracks, showToast]);
+  }, [activeTrackId, allTracks, localTracks, nativePlaybackActive, queue, showToast]);
 
   const navItems: FlowingTabItem[] = [
     { id: 'home', label: t('home', settings.language), icon: <Home className="h-[18px] w-[18px]" /> },

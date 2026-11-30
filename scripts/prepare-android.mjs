@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 
 const appGradlePath = path.resolve('android/app/build.gradle');
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
@@ -146,178 +145,7 @@ gradle = gradle.replace(
 
 // Kotlin compilation is supplied by AGP 9 built-in Kotlin support.
 
-const resolverCommit = '6aa25ae22ed40db52fa235000db358fb85234d51';
-const resolverSourceDirectory = path.resolve('android/.zuno-obfuscator-source');
-const resolverModuleDirectory = path.resolve('android/zuno-obfuscator');
-fs.rmSync(resolverSourceDirectory, { recursive: true, force: true });
-fs.rmSync(resolverModuleDirectory, { recursive: true, force: true });
-execFileSync('git', [
-  'clone', '--quiet', '--no-checkout', '--filter=blob:none',
-  'https://github.com/rukamori/morideobfuscator.git',
-  resolverSourceDirectory,
-], { stdio: 'inherit' });
-execFileSync('git', [
-  '-C', resolverSourceDirectory, 'fetch', '--quiet', '--depth=1', 'origin', resolverCommit,
-], { stdio: 'inherit' });
-execFileSync('git', [
-  '-C', resolverSourceDirectory, 'checkout', '--quiet', '--detach', resolverCommit,
-], { stdio: 'inherit' });
-
-// Build a small, pinned YouTube.js client fallback into the Android QuickJS
-// bundle. Some videos expose no direct audio format to one client while a
-// different first-party client still returns a supported audio stream.
-const resolverJavascriptDirectory = path.join(resolverSourceDirectory, 'javascript');
-const resolverEntryPath = path.join(resolverJavascriptDirectory, 'src/index.js');
-let resolverEntry = fs.readFileSync(resolverEntryPath, 'utf8');
-const originalClientDeclaration = `const ANONYMOUS_CLIENT = "MWEB";
-const ANONYMOUS_DIRECT_CLIENT = "VISIONOS";`;
-const fallbackClientDeclaration = `const ANONYMOUS_CLIENTS = [
-  "MWEB",
-  "VISIONOS",
-  "ANDROID_MUSIC",
-  "ANDROID_VR",
-  "WEB",
-  "iOS",
-];
-// Keep the original identifiers as compatibility aliases: the pinned resolver
-// references ANONYMOUS_CLIENT outside the selection block as well.
-const ANONYMOUS_CLIENT = ANONYMOUS_CLIENTS[0];
-const ANONYMOUS_DIRECT_CLIENT = ANONYMOUS_CLIENTS[1];`;
-if (!resolverEntry.includes(originalClientDeclaration)) {
-  throw new Error('Pinned YouTube resolver client declaration changed; update the Android fallback patch.');
-}
-resolverEntry = resolverEntry.replace(originalClientDeclaration, fallbackClientDeclaration);
-
-const originalClientSelection = `    const authenticated = Boolean(normalizedString(request.cookie));
-    const clients = authenticated
-      ? [AUTHENTICATED_CLIENT]
-      : [ANONYMOUS_CLIENT, ANONYMOUS_DIRECT_CLIENT];`;
-const fallbackClientSelection = `    const authenticated = Boolean(normalizedString(request.cookie));
-    const clients = authenticated ? [AUTHENTICATED_CLIENT] : ANONYMOUS_CLIENTS;`;
-if (!resolverEntry.includes(originalClientSelection)) {
-  throw new Error('Pinned YouTube resolver client selection changed; update the Android fallback patch.');
-}
-resolverEntry = resolverEntry.replace(originalClientSelection, fallbackClientSelection);
-
-const originalResolveHelper = `async function resolveWithClients(youtube, request, clients) {
-  let primaryFailure;
-  for (const client of clients) {
-    try {
-      return await resolveWithClient(youtube, request, client);
-    } catch (error) {
-      if (!primaryFailure) {
-        if (failureKind(error) !== "NO_FORMAT") throw error;
-        primaryFailure = error;
-        continue;
-      }
-      if (TRANSIENT_FAILURE_KINDS.has(failureKind(error))) throw error;
-      primaryFailure.message = \`\${primaryFailure.message}; \${client}: \${failureMessage(error)}\`;
-      if (failureKind(error) !== "NO_FORMAT") break;
-    }
-  }
-  throw primaryFailure;
-}`;
-const fallbackResolveHelper = `async function resolveWithClients(youtube, request, clients) {
-  let primaryFailure;
-  for (const client of clients) {
-    try {
-      return await resolveWithClient(youtube, request, client);
-    } catch (error) {
-      const kind = failureKind(error);
-      const httpStatus = httpStatusOf(error);
-      const retryableHttp = kind === "HTTP" && [400, 403, 429, 500, 503].includes(httpStatus);
-      const retryable = kind === "NO_FORMAT" || kind === "DECIPHER" || retryableHttp;
-      if (!retryable) throw error;
-      if (!primaryFailure) {
-        primaryFailure = error;
-      } else {
-        primaryFailure.message = String(primaryFailure.message || "YouTube audio stream unavailable")
-          + "; " + client + ": " + failureMessage(error);
-      }
-    }
-  }
-  if (primaryFailure) throw primaryFailure;
-  throw new Error("No compatible YouTube audio client is available.");
-}`;
-if (!resolverEntry.includes(originalResolveHelper)) {
-  throw new Error('Pinned YouTube client fallback helper changed; update the Android fallback patch.');
-}
-resolverEntry = resolverEntry.replace(originalResolveHelper, fallbackResolveHelper);
-fs.writeFileSync(resolverEntryPath, resolverEntry);
-
-// Regenerate the bundled asset consumed by the Android QuickJS worker.
-execFileSync('npm', ['ci', '--no-audit', '--no-fund'], {
-  cwd: resolverJavascriptDirectory,
-  stdio: 'inherit',
-});
-execFileSync('npm', ['run', 'bundle'], {
-  cwd: resolverJavascriptDirectory,
-  stdio: 'inherit',
-});
-
-fs.cpSync(
-  path.join(resolverSourceDirectory, 'src/main'),
-  path.join(resolverModuleDirectory, 'src/main'),
-  { recursive: true },
-);
-fs.copyFileSync(
-  path.join(resolverSourceDirectory, 'LICENSE'),
-  path.join(resolverModuleDirectory, 'LICENSE'),
-);
-fs.writeFileSync(path.join(resolverModuleDirectory, 'build.gradle'), `apply plugin: 'com.android.library'
-
-android {
-    namespace 'moe.rukamori.archivetune.morideobfuscator'
-    compileSdk = 37
-
-    defaultConfig {
-        minSdk = 26
-    }
-
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_21
-        targetCompatibility JavaVersion.VERSION_21
-    }
-}
-
-// AGP 9 built-in Kotlin compiles Kotlin files from this additional source directory.
-android.sourceSets.named('main') {
-    kotlin.directories.add('src/main/kotlin')
-}
-
-dependencies {
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
-    api 'com.squareup.okhttp3:okhttp:5.5.1'
-    implementation 'io.github.dokar3:quickjs-kt:1.0.18'
-}
-`);
-
-const resolverDependenciesBlock = locateBlock(gradle, /\bdependencies\s*\{/);
-if (!resolverDependenciesBlock) {
-  throw new Error('Could not locate app dependencies for the native YouTube resolver.');
-}
-if (!gradle.includes("project(':zuno-obfuscator')")) {
-  gradle = gradle.slice(0, resolverDependenciesBlock.close)
-    + "\n    implementation project(':zuno-obfuscator')\n"
-    + gradle.slice(resolverDependenciesBlock.close);
-}
-
-const settingsCandidates = [
-  path.resolve('android/settings.gradle'),
-  path.resolve('android/settings.gradle.kts'),
-];
-const settingsPath = settingsCandidates.find((candidate) => fs.existsSync(candidate));
-if (!settingsPath) throw new Error('Could not locate Android settings.gradle for the native resolver module.');
-let settings = fs.readFileSync(settingsPath, 'utf8');
-if (!settings.includes('zuno-obfuscator')) {
-  if (settingsPath.endsWith('.kts')) {
-    settings += "\ninclude(\":zuno-obfuscator\")\nproject(\":zuno-obfuscator\").projectDir = file(\"zuno-obfuscator\")\n";
-  } else {
-    settings += "\ninclude ':zuno-obfuscator'\nproject(':zuno-obfuscator').projectDir = file('zuno-obfuscator')\n";
-  }
-  fs.writeFileSync(settingsPath, settings);
-}
-
+// Keep Android builds limited to the maintained Media3 playback implementation.
 fs.writeFileSync(appGradlePath, gradle);
 
 let manifest = fs.readFileSync(manifestPath, 'utf8');
@@ -429,17 +257,6 @@ const nativeJavaTemplateFiles = [
   'ZunoDownloadService.java',
 ];
 for (const filename of nativeJavaTemplateFiles) {
-  const templatePath = path.join(nativeJavaTemplateDirectory, filename);
-  if (!fs.existsSync(templatePath)) {
-    throw new Error(`Native playback source is missing: ${templatePath}`);
-  }
-  const renderedSource = fs.readFileSync(templatePath, 'utf8')
-    .replaceAll('__APP_ID__', appId);
-  fs.writeFileSync(path.join(nativePackagePath, filename), renderedSource);
-}
-
-const nativeKotlinTemplateFiles = ['ZunoYoutubeResolver.kt'];
-for (const filename of nativeKotlinTemplateFiles) {
   const templatePath = path.join(nativeJavaTemplateDirectory, filename);
   if (!fs.existsSync(templatePath)) {
     throw new Error(`Native playback source is missing: ${templatePath}`);

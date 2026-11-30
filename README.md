@@ -21,8 +21,8 @@ ZUNO Music, telefon, tablet ve masaüstünde aynı özgün ZUNO arayüzünü kul
 ## Uygulama özellikleri
 
 - YouTube Music üzerinden gerçek şarkı, albüm ve sanatçı kataloğu arama (tek çevrim içi müzik kaynağı)
-- youtubei.js tabanlı çoklu istemci akışı çözümleme; kısa ömürlü ses bağlantılarını kalıcı katalog verisi olarak saklamama
-- Android'de ZUNO'ya ait Media3 oynatım servisi, bildirim/ekran kilidi kontrolleri ve arka planda devam eden oynatma
+- YouTube Music parçaları YouTube'un resmî, görünür oynatıcısında açılır
+- Android'de içe aktarılan ve kullanma hakkına sahip olunan ses dosyaları için Media3 arka plan oynatımı, bildirim ve ekran kilidi kontrolleri
 - Android Media3 kuyruk, tekrar, karıştırma, ses seviyesi ve desteklenen cihazlarda bas güçlendirme
 - Cihazdan ses dosyası içe aktarma, yerel kütüphane ve gerçek ses oynatma
 - Favoriler, çalma listeleri, dinleme geçmişi ve ayarlar için isteğe bağlı Supabase eşitlemesi
@@ -30,9 +30,11 @@ ZUNO Music, telefon, tablet ve masaüstünde aynı özgün ZUNO arayüzünü kul
 
 ## Oynatma ve çevrimdışı kullanım
 
-Android'de YouTube Music ses çözümlemesi önce sabitlenmiş `ZUNO-Obfuscator` QuickJS modülünde denenir; gerekirse player-enabled youtubei.js istemcisi ikinci deneme yapar. Çözümlenen geçici HTTPS ses akışı ve istek başlıkları ZUNO'nun yerel Media3 foreground oynatıcısına verilir. Böylece WebView ekranı kapansa veya uygulama arka plana geçse bile oynatma Android medya servisi tarafından yönetilir.
+YouTube Music parçaları uygulamada YouTube'un resmî, görünür oynatıcısıyla oynatılır. YouTube içeriğinin ses/video bileşenlerini ayırma, arka planda gizli oynatma veya YouTube içeriğini çevrim dışı kopyalama özellikleri sunulmaz.
 
-ZUNO Music'in çevrim içi müzik kataloğu yalnızca YouTube Music'ten gelir. YouTube Music parçaları uygulama içinde çevrim içi oynatılır; kullanıcı cihazdan kendi ses dosyalarını içe aktararak çevrim dışı dinleyebilir. YouTube Music'in resmî çevrim dışı indirme özelliği Premium üyelikle YouTube Music uygulamasının içinde çalışır ve MP3 dosyası olarak dışa aktarılmaz.
+Android'de cihazdan ZUNO'ya içe aktardığın veya kullanma hakkına sahip olduğun ses dosyaları uygulamanın özel depolamasına alınır ve Media3 foreground servisiyle arka planda oynatılabilir. Bildirim ve kilit ekranı kontrolleri, Media3 kuyruğuna aktarılan bu yerel dosyaları yönetir. WebView kapanınca da Android servisi yerel dosyayı oynatmaya devam eder.
+
+ZUNO Music'in çevrim içi müzik kataloğu YouTube Music'ten gelir. YouTube Music'in resmî çevrim dışı indirme özelliği YouTube Music uygulaması içinde çalışır; ZUNO MP3 dışa aktarma aracı değildir.
 
 Cihazdan içe aktarılan dosyalar ve çevrimdışı ses önbelleği cihazda kalır; Supabase'e yüklenmez. Supabase yalnızca uygulama kütüphanesinin desteklenen metadata ve ayarlarını eşitler. Genel YouTube Music katalog araması Google hesabının kişisel beğenilerini veya özel çalma listelerini içermez.
 

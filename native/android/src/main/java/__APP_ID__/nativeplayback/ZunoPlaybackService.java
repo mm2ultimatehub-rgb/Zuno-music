@@ -1,6 +1,7 @@
 package __APP_ID__.nativeplayback;
 
 import android.content.Intent;
+import java.io.File;
 import android.net.Uri;
 import android.util.Log;
 import androidx.annotation.Nullable;
@@ -135,9 +136,26 @@ public final class ZunoPlaybackService extends MediaSessionService {
         return result;
     }
 
+    private boolean isAllowedMediaUri(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        Uri uri = Uri.parse(value);
+        if ("https".equalsIgnoreCase(uri.getScheme())) return uri.getHost() != null;
+        if (!"file".equalsIgnoreCase(uri.getScheme()) || uri.getPath() == null) return false;
+        try {
+            File directory = new File(getFilesDir(), "zuno-local-audio").getCanonicalFile();
+            File file = new File(uri.getPath()).getCanonicalFile();
+            return directory.equals(file.getParentFile())
+                && file.getName().endsWith(".audio")
+                && file.isFile()
+                && file.length() > 0L;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
     private MediaItem createQueueItem(JSONObject data) {
         String url = data.optString("url", "");
-        if (!url.startsWith("https://")) return null;
+        if (!isAllowedMediaUri(url)) return null;
 
         MediaMetadata metadata = new MediaMetadata.Builder()
             .setTitle(data.optString("title", "ZUNO Music"))
@@ -195,7 +213,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
                 String action = intent.getAction();
                 if (ACTION_PLAY.equals(action)) {
                     String url = intent.getStringExtra("url");
-                    if (url != null && url.startsWith("https://")) {
+                    if (isAllowedMediaUri(url)) {
                         ensurePlayer(intent.getStringExtra("userAgent"), intent.getStringExtra("requestHeaders"));
                         MediaMetadata metadata = new MediaMetadata.Builder()
                             .setTitle(intent.getStringExtra("title"))
@@ -215,7 +233,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
                         player.prepare();
                         player.play();
                     } else {
-                        throw new IllegalArgumentException("The resolved audio URL is invalid.");
+                        throw new IllegalArgumentException("The audio URL is invalid or is outside ZUNO private local storage.");
                     }
                 } else if (ACTION_SET_QUEUE.equals(action)) {
                     setQueueFromIntent(intent);
