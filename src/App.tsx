@@ -56,7 +56,7 @@ import { HomeView } from './components/HomeView';
 import { DiscoverView } from './components/DiscoverView';
 import { LibraryView } from './components/LibraryView';
 import { DownloadsView } from './components/DownloadsView';
-import { FullscreenPlayer, MiniPlayer } from './components/PlayerOverlay';
+import { FullscreenPlayer } from './components/PlayerOverlay';
 import { SettingsView } from './components/SettingsView';
 import { AlbumModal } from './components/AlbumModal';
 import { PwaInstallButton } from './components/PwaInstallButton';
@@ -434,21 +434,20 @@ export default function App() {
 
       const restoredQueue = (state.queue || [])
         .map((item) => allTracks.find((track) => track.id === item.id))
-        .filter((track): track is Track => Boolean(
-          track && (track.audioFileId || track.audioUrl?.startsWith('https://'))
-        ));
+        .filter((track): track is Track => Boolean(track));
       const currentTrack = allTracks.find((track) => track.id === state.currentMediaId);
-      if (
-        currentTrack &&
-        (currentTrack.audioFileId || currentTrack.audioUrl?.startsWith('https://')) &&
-        !restoredQueue.some((track) => track.id === currentTrack.id)
-      ) {
+      if (currentTrack && !restoredQueue.some((track) => track.id === currentTrack.id)) {
         restoredQueue.unshift(currentTrack);
       }
       if (!restoredQueue.length) return;
 
       const restoredIds = restoredQueue.map((track) => track.id);
+      const restoredYoutubeQueue = restoredQueue.filter((track) => track.provider === 'youtube-music');
       setQueue(restoredIds);
+      setYoutubeMusicQueue(restoredYoutubeQueue);
+      setYoutubeMusicQueueIndex(Math.max(0, restoredYoutubeQueue.findIndex(
+        (track) => track.id === state.currentMediaId
+      )));
       setActiveTrackId(state.currentMediaId);
       setCurrentTimeSec(Math.max(0, Math.floor((state.positionMs || 0) / 1000)));
       setNativePlaybackActive(true);
@@ -460,6 +459,68 @@ export default function App() {
 
     return () => {
       active = false;
+    };
+  }, [allTracks]);
+
+  // Mirror system media-button actions (notification, lock screen, headset)
+  // back into the ZUNO screen without requiring the user to reopen a player.
+  useEffect(() => {
+    if (!isAndroidNativePlayback()) return;
+    let active = true;
+    let inFlight = false;
+
+    const syncNativeState = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const state = await zunoNativePlayback.getState();
+        if (!active || !state.hasPlayer || !state.currentMediaId) return;
+
+        const queueItems = state.queue || [];
+        const ids = queueItems.map((item) => item.id).filter(Boolean);
+        if (!ids.includes(state.currentMediaId)) ids.unshift(state.currentMediaId);
+        if (ids.length) {
+          setQueue((previous) => previous.join('|') === ids.join('|') ? previous : ids);
+        }
+
+        const queueTracks = queueItems
+          .map((item) => allTracks.find((candidate) => candidate.id === item.id))
+          .filter((candidate): candidate is Track => Boolean(candidate));
+        const youtubeQueue = queueTracks.filter((candidate) => candidate.provider === 'youtube-music');
+        if (youtubeQueue.length) {
+          setYoutubeMusicQueue((previous) => {
+            const unchanged = previous.length === youtubeQueue.length &&
+              previous.every((candidate, index) => candidate.id === youtubeQueue[index].id);
+            return unchanged ? previous : youtubeQueue;
+          });
+          const currentIndex = youtubeQueue.findIndex((candidate) => candidate.id === state.currentMediaId);
+          if (currentIndex >= 0) setYoutubeMusicQueueIndex(currentIndex);
+        }
+
+        const current = allTracks.find((candidate) => candidate.id === state.currentMediaId);
+        if (!current) return;
+        setActiveTrackId((previous) => previous === current.id ? previous : current.id);
+        setCurrentTimeSec(Math.max(0, Math.floor((state.positionMs || 0) / 1000)));
+        setNativePlaybackActive(true);
+        setIsPlaying(Boolean(state.isPlaying || state.playWhenReady));
+        nativePlaybackStartedAtRef.current = Date.now();
+      } catch {
+        // MediaSession can briefly disappear while Android recreates the service.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void syncNativeState();
+    const timer = window.setInterval(() => void syncNativeState(), 1800);
+    const appStateListener = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void syncNativeState();
+    });
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      void appStateListener.then((listener) => listener.remove()).catch(() => undefined);
     };
   }, [allTracks]);
 
@@ -891,46 +952,95 @@ export default function App() {
       setIsPlaying(false);
       setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
 
-      // Resolve a short-lived online audio URL at play time and hand it to
-      // ZUNO's persistent Android Media3 foreground player.
+      // Resolve the selected song first and start it immediately. Queue entries are
+      // resolved separately: one unavailable next track must never stop the song
+      // which Media3 has already started in the foreground service.
       if (isAndroidNativePlayback()) {
         const requestId = youtubePlaybackRequestRef.current;
         setSelectedYoutubeVideo(null);
+
+        let stream: NativeResolvedAudioStream;
         try {
-          const stream = await zunoNativePlayback.resolveAudio({ videoId: track.providerTrackId });
+          stream = await zunoNativePlayback.resolveAudio({ videoId: track.providerTrackId });
           if (requestId !== youtubePlaybackRequestRef.current) return;
+
           nativePlaybackStartedAtRef.current = Date.now();
           await zunoNativePlayback.play({
-            id: track.id, url: stream.url, title: track.title, artist: track.artist,
-            album: track.album, artworkUrl: track.coverUrl, userAgent: stream.userAgent,
+            id: track.id,
+            url: stream.url,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            artworkUrl: track.coverUrl,
+            userAgent: stream.userAgent,
             requestHeaders: stream.requestHeaders || {},
           });
           await waitForNativePlaybackReady(track.id);
           if (requestId !== youtubePlaybackRequestRef.current) return;
+
           setNativePlaybackActive(true);
           setIsPlaying(true);
           nativePlaybackStartedAtRef.current = Date.now();
-          const nativeQueue: NativePlaybackTrack[] = [];
-          for (const queued of orderedQueue.slice(0, 60)) {
-            if (requestId !== youtubePlaybackRequestRef.current) return;
-            const resolved = queued.id === track.id ? stream
-              : await zunoNativePlayback.resolveAudio({ videoId: queued.providerTrackId! });
-            nativeQueue.push({
-              id: queued.id, url: resolved.url, title: queued.title, artist: queued.artist,
-              album: queued.album, artworkUrl: queued.coverUrl, userAgent: resolved.userAgent,
-              requestHeaders: resolved.requestHeaders || {},
-            });
-          }
-          const startIndex = nativeQueue.findIndex(item => item.id === track.id);
-          if (nativeQueue.length > 1 && startIndex >= 0 && requestId === youtubePlaybackRequestRef.current) {
-            await zunoNativePlayback.setQueue({ tracks: nativeQueue, startIndex });
-          }
         } catch (error) {
           if (requestId !== youtubePlaybackRequestRef.current) return;
           setNativePlaybackActive(false);
           setIsPlaying(false);
           nativePlaybackStartedAtRef.current = 0;
           showToast(error instanceof Error ? error.message : 'Çevrim içi ses akışı açılamadı.');
+          return;
+        }
+
+        const nativeQueue: NativePlaybackTrack[] = [{
+          id: track.id,
+          url: stream.url,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          artworkUrl: track.coverUrl,
+          userAgent: stream.userAgent,
+          requestHeaders: stream.requestHeaders || {},
+        }];
+        let queuePublished = false;
+
+        // Resolve only the next 11 entries for a quick, useful media-session queue.
+        // Publish the first Next item immediately instead of waiting for every song.
+        for (const queued of orderedQueue.slice(1, 12)) {
+          if (requestId !== youtubePlaybackRequestRef.current) return;
+          if (!queued.providerTrackId) continue;
+
+          try {
+            const resolved = await zunoNativePlayback.resolveAudio({
+              videoId: queued.providerTrackId,
+            });
+            if (requestId !== youtubePlaybackRequestRef.current) return;
+
+            nativeQueue.push({
+              id: queued.id,
+              url: resolved.url,
+              title: queued.title,
+              artist: queued.artist,
+              album: queued.album,
+              artworkUrl: queued.coverUrl,
+              userAgent: resolved.userAgent,
+              requestHeaders: resolved.requestHeaders || {},
+            });
+
+            if (!queuePublished && nativeQueue.length >= 2) {
+              await zunoNativePlayback.setQueue({ tracks: [...nativeQueue], startIndex: 0 });
+              queuePublished = true;
+            }
+          } catch (queueError) {
+            // A failed stream resolution for a different song is isolated here.
+            console.warn('ZUNO skipped an unavailable queued YouTube track:', queued.id, queueError);
+          }
+        }
+
+        if (queuePublished && requestId === youtubePlaybackRequestRef.current) {
+          try {
+            await zunoNativePlayback.setQueue({ tracks: nativeQueue, startIndex: 0 });
+          } catch (queueError) {
+            console.warn('ZUNO could not refresh the remaining native queue:', queueError);
+          }
         }
         return;
       }
@@ -2180,7 +2290,7 @@ export default function App() {
 
         {/* Desktop Right Live Player Sidebar */}
         <aside
-          className={`hidden xl:flex w-[340px] shrink-0 flex-col justify-between border-l p-5 sticky top-0 h-screen ${
+          className={`hidden 2xl:flex w-[340px] shrink-0 flex-col justify-between border-l p-5 sticky top-0 h-screen ${
             darkMode ? 'border-white/[0.07] bg-[#0a0d14]' : 'border-slate-200 bg-white'
           }`}
         >
@@ -2383,33 +2493,6 @@ export default function App() {
         </div>
       </div>
 
-      {/* Tablet / Desktop medium MiniPlayer bar (lg..xl where right sidebar isn't shown) */}
-      {activeTrack.id && !selectedYoutubeVideo && <div className="hidden lg:block xl:hidden fixed bottom-4 right-6 z-30 w-96">
-        <MiniPlayer
-          track={activeTrack}
-          prevTrack={prevTrack}
-          nextTrack={nextTrack}
-          isPlaying={isPlaying}
-          isFavorite={favorites.includes(activeTrack.id)}
-          currentTimeSec={currentTimeSec}
-          sleepRemainingSec={sleepRemainingSec}
-          onTogglePlay={handleTogglePlay}
-          onToggleFavorite={() => handleToggleFavorite(activeTrack.id)}
-          onPrev={() => handleSkip('prev')}
-          onNext={() => handleSkip('next')}
-          onSeekRatio={(ratio) => {
-            const nextSec = Math.round(ratio * activeTrack.durationSec);
-            setCurrentTimeSec(nextSec);
-            seekPlayback(nextSec);
-          }}
-          onExpand={() => setPlayerFullscreen(true)}
-          accentColor={
-            settings.dynamicPlayerColors ? activeTrack.accentColor : settings.accentColor
-          }
-          darkMode={darkMode}
-        />
-      </div>}
-
       {/* Fullscreen Immersive Player */}
       <FullscreenPlayer
         open={playerFullscreen && Boolean(activeTrack.id)}
@@ -2457,7 +2540,7 @@ export default function App() {
         }
       />
 
-      <YouTubePlayerModal
+      {!isAndroidNativePlayback() && (\n      <YouTubePlayerModal
         video={selectedYoutubeVideo}
         onPlaybackStateChange={setIsPlaying}
         onStop={() => {
@@ -2471,7 +2554,7 @@ export default function App() {
         onPrevious={selectedYoutubeVideo?.playlistId ? undefined : () => handleSkip('prev')}
         onNext={selectedYoutubeVideo?.playlistId ? undefined : () => handleSkip('next')}
       />
-      {/* Album Detail Sheet/Modal */}
+      )}\n      {/* Album Detail Sheet/Modal */}
       <AlbumModal
         album={selectedAlbum}
         tracks={allTracks}
