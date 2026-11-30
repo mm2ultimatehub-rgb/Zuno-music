@@ -504,6 +504,8 @@ export default function App() {
         setCurrentTimeSec(Math.max(0, Math.floor((state.positionMs || 0) / 1000)));
         setNativePlaybackActive(true);
         setIsPlaying(Boolean(state.isPlaying || state.playWhenReady));
+        if (state.repeatMode) setRepeat(state.repeatMode);
+        setShuffle(Boolean(state.shuffleEnabled));
         nativePlaybackStartedAtRef.current = Date.now();
       } catch {
         // MediaSession can briefly disappear while Android recreates the service.
@@ -524,6 +526,12 @@ export default function App() {
       void appStateListener.then((listener) => listener.remove()).catch(() => undefined);
     };
   }, [allTracks]);
+
+  useEffect(() => {
+    if (!isAndroidNativePlayback() || !nativePlaybackActive) return;
+    void zunoNativePlayback.setRepeatMode({ mode: repeat }).catch(() => undefined);
+    void zunoNativePlayback.setShuffleMode({ enabled: shuffle }).catch(() => undefined);
+  }, [nativePlaybackActive, repeat, shuffle]);
 
   // Import a recognised track from the native ZUNO Android app.
   const handleZunoImportUrl = useCallback((rawUrl: string) => {
@@ -937,10 +945,13 @@ export default function App() {
       if (!videoQueue.some((item) => item.id === track.id)) videoQueue.unshift(track);
 
       const tappedIndex = Math.max(0, videoQueue.findIndex((item) => item.id === track.id));
-      const orderedQueue = [...videoQueue.slice(tappedIndex), ...videoQueue.slice(0, tappedIndex)];
-      setQueue(orderedQueue.map((item) => item.id));
-      setYoutubeMusicQueue(orderedQueue);
-      setYoutubeMusicQueueIndex(0);
+      // Keep the original order so Android's MediaSession has both Previous
+      // and Next tracks around the selected item. Keep a small window around it.
+      const nativeQueueWindowStart = Math.max(0, Math.min(tappedIndex - 1, videoQueue.length - 12));
+      const nativeQueueSource = videoQueue.slice(nativeQueueWindowStart, nativeQueueWindowStart + 12);
+      setQueue(videoQueue.map((item) => item.id));
+      setYoutubeMusicQueue(videoQueue);
+      setYoutubeMusicQueueIndex(tappedIndex);
 
       if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
         void zunoNativePlayback.stop().catch(() => undefined);
@@ -991,28 +1002,18 @@ export default function App() {
           return;
         }
 
-        const nativeQueue: NativePlaybackTrack[] = [{
-          id: track.id,
-          url: stream.url,
-          title: track.title,
-          artist: track.artist,
-          album: track.album,
-          artworkUrl: track.coverUrl,
-          userAgent: stream.userAgent,
-          requestHeaders: stream.requestHeaders || {},
-        }];
+        const nativeQueue: NativePlaybackTrack[] = [];
         let queuePublished = false;
 
-        // Resolve only the next 11 entries for a quick, useful media-session queue.
-        // Publish the first Next item immediately instead of waiting for every song.
-        for (const queued of orderedQueue.slice(1, 12)) {
+        // Build a bounded queue around the selected song. Resolve the current
+        // item from the already-playing stream, and publish as soon as the
+        // current item plus one neighbour are available.
+        for (const queued of nativeQueueSource) {
           if (requestId !== youtubePlaybackRequestRef.current) return;
-          if (!queued.providerTrackId) continue;
-
           try {
-            const resolved = await zunoNativePlayback.resolveAudio({
-              videoId: queued.providerTrackId,
-            });
+            const resolved = queued.id === track.id
+              ? stream
+              : await zunoNativePlayback.resolveAudio({ videoId: queued.providerTrackId! });
             if (requestId !== youtubePlaybackRequestRef.current) return;
 
             nativeQueue.push({
@@ -1026,19 +1027,29 @@ export default function App() {
               requestHeaders: resolved.requestHeaders || {},
             });
 
-            if (!queuePublished && nativeQueue.length >= 2) {
-              await zunoNativePlayback.setQueue({ tracks: [...nativeQueue], startIndex: 0 });
+            const currentIndex = nativeQueue.findIndex((item) => item.id === track.id);
+            if (!queuePublished && currentIndex >= 0 && nativeQueue.length >= 2) {
+              await zunoNativePlayback.setQueue({
+                tracks: [...nativeQueue],
+                startIndex: currentIndex,
+              });
               queuePublished = true;
             }
           } catch (queueError) {
-            // A failed stream resolution for a different song is isolated here.
+            // A failed neighbour must not disturb the currently playing song.
             console.warn('ZUNO skipped an unavailable queued YouTube track:', queued.id, queueError);
           }
         }
 
-        if (queuePublished && requestId === youtubePlaybackRequestRef.current) {
+        if (nativeQueue.length > 1 && requestId === youtubePlaybackRequestRef.current) {
           try {
-            await zunoNativePlayback.setQueue({ tracks: nativeQueue, startIndex: 0 });
+            const currentIndex = nativeQueue.findIndex((item) => item.id === track.id);
+            if (currentIndex >= 0) {
+              await zunoNativePlayback.setQueue({
+                tracks: nativeQueue,
+                startIndex: currentIndex,
+              });
+            }
           } catch (queueError) {
             console.warn('ZUNO could not refresh the remaining native queue:', queueError);
           }
