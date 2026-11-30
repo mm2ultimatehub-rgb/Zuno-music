@@ -59,21 +59,11 @@ public final class ZunoPlaybackPlugin extends Plugin {
         return file;
     }
 
-    private boolean isYouTubeContentHost(String hostValue) {
-        if (hostValue == null) return false;
-        String host = hostValue.toLowerCase(java.util.Locale.ROOT);
-        return host.equals("youtube.com") || host.endsWith(".youtube.com")
-            || host.equals("youtu.be") || host.endsWith(".youtu.be")
-            || host.equals("youtube-nocookie.com") || host.endsWith(".youtube-nocookie.com")
-            || host.equals("googlevideo.com") || host.endsWith(".googlevideo.com");
-    }
-
     private boolean isAllowedPlaybackUrl(String value) {
         if (value == null || value.trim().isEmpty()) return false;
         Uri uri = Uri.parse(value);
         if ("https".equalsIgnoreCase(uri.getScheme())) {
-            String host = uri.getHost();
-            return host != null && !isYouTubeContentHost(host);
+            return uri.getHost() != null;
         }
         if (!"file".equalsIgnoreCase(uri.getScheme()) || uri.getPath() == null) return false;
         try {
@@ -239,6 +229,27 @@ public final class ZunoPlaybackPlugin extends Plugin {
     public void load() {
         super.load();
         ZunoDownloadEngine.getDownloadManager(getContext()).addListener(downloadListener);
+    }
+
+    @PluginMethod
+    public void resolveAudio(PluginCall call) {
+        String videoId = call.getString("videoId", "").trim();
+        if (videoId.isEmpty()) {
+            call.reject("A YouTube Music video ID is required.");
+            return;
+        }
+        ZunoYoutubeResolver.resolve(getContext(), videoId, (result, error) -> {
+            if (error != null || result == null) {
+                call.reject(error == null ? "Could not resolve the YouTube Music audio stream." : error);
+                return;
+            }
+            try {
+                call.resolve(new JSObject(result.toString()));
+            } catch (Exception conversionError) {
+                call.reject("Could not convert the resolved audio stream response: "
+                    + conversionError.getMessage(), conversionError);
+            }
+        });
     }
 
     private DownloadRequest buildDownloadRequest(JSONObject track, JSONObject stream) throws Exception {
