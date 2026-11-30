@@ -1028,7 +1028,8 @@ export default function App() {
             });
 
             const currentIndex = nativeQueue.findIndex((item) => item.id === track.id);
-            if (!queuePublished && currentIndex >= 0 && nativeQueue.length >= 2) {
+            const hasNextNeighbour = currentIndex >= 0 && currentIndex < nativeQueue.length - 1;
+            if (!queuePublished && currentIndex >= 0 && hasNextNeighbour) {
               await zunoNativePlayback.setQueue({
                 tracks: [...nativeQueue],
                 startIndex: currentIndex,
