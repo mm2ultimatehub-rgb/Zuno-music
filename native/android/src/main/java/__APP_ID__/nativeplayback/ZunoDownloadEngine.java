@@ -89,6 +89,7 @@ public final class ZunoDownloadEngine {
             if (track == null || resolved == null) {
                 throw new IOException("This queued download needs a fresh stream. Open ZUNO Music and retry it.");
             }
+            String provider = track.optString("provider");
             String url = resolved.optString("url", "");
             Uri uri = Uri.parse(url);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
