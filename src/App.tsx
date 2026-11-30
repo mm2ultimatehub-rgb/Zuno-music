@@ -899,7 +899,7 @@ export default function App() {
         return;
       }
 
-      ++youtubePlaybackRequestRef.current;
+      const requestId = ++youtubePlaybackRequestRef.current;
       if (!isRecovery) nativePlaybackRecoveryAttemptsRef.current.delete(track.id);
       nativeForegroundWarningTrackRef.current = '';
       nativePlaybackStartedAtRef.current = 0;
@@ -928,10 +928,47 @@ export default function App() {
       setIsPlaying(false);
       setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
 
-      // YouTube audiovisual content must stay in the official, visible YouTube
-      // player. ZUNO does not extract a separate audio stream or start a hidden
-      // background player. The embedded player also preserves YouTube controls,
-      // attribution and ads.
+      setSelectedYoutubeVideo(null);
+
+      // Android uses the native Media3 foreground service for audio-only
+      // playback, so it can continue when ZUNO is backgrounded or the screen
+      // turns off. Resolve a fresh stream for each play; stream URLs expire.
+      if (isAndroidNativePlayback()) {
+        nativePlaybackStartedAtRef.current = Date.now();
+        showToast('Ses bağlantısı hazırlanıyor…');
+        void zunoNativePlayback.resolveAudio({ videoId: track.providerTrackId })
+          .then((stream) => {
+            if (requestId !== youtubePlaybackRequestRef.current) return;
+            return zunoNativePlayback.play({
+              id: track.id,
+              url: stream.url,
+              title: track.title,
+              artist: track.artist,
+              album: track.album,
+              artworkUrl: track.coverUrl,
+              userAgent: stream.userAgent,
+              requestHeaders: stream.requestHeaders || {},
+            });
+          })
+          .then(() => {
+            if (requestId !== youtubePlaybackRequestRef.current) return;
+            setNativePlaybackActive(true);
+            setIsPlaying(true);
+            nativePlaybackStartedAtRef.current = Date.now();
+            showToast('Arka plan ses oynatması başladı.');
+          })
+          .catch((error: unknown) => {
+            if (requestId !== youtubePlaybackRequestRef.current) return;
+            setNativePlaybackActive(false);
+            setIsPlaying(false);
+            nativePlaybackStartedAtRef.current = 0;
+            const message = error instanceof Error ? error.message : 'YouTube ses akışı açılamadı.';
+            showToast('Arka plan oynatması başlatılamadı: ' + message);
+          });
+        return;
+      }
+
+      // Web/desktop keep the official visible YouTube player.
       setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
       showToast('YouTube’un resmî oynatıcısı açılıyor: ' + track.title);
     },
