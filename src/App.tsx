@@ -47,6 +47,7 @@ import {
   zunoNativePlayback,
   type NativeDownloadSnapshot,
   type NativePlaybackTrack,
+  type NativeResolvedAudioStream,
 } from './utils/nativePlayback';
 import { ZunoLogo } from './components/ZunoLogo';
 import { FlowingTabs, type FlowingTabItem } from './components/fluid/FlowingTabs';
