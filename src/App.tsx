@@ -880,7 +880,10 @@ export default function App() {
       setYoutubeMusicQueue(orderedQueue);
       setYoutubeMusicQueueIndex(0);
 
-      if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
+      if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
+        void zunoNativePlayback.stop().catch(() => undefined);
+      }
+      nativePlaybackStartedAtRef.current = 0;
       zunoAudioEngine.pause();
       setNativePlaybackActive(false);
       setActiveTrackId(track.id);
@@ -1030,7 +1033,7 @@ export default function App() {
       }
 
       const requestId = ++youtubePlaybackRequestRef.current;
-      if (nativePlaybackActive) {
+      if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
         void zunoNativePlayback.stop().catch(() => undefined);
         setNativePlaybackActive(false);
       }
@@ -1152,7 +1155,9 @@ export default function App() {
       }
 
       youtubePlaybackRequestRef.current += 1;
-      if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
+      if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
+        void zunoNativePlayback.stop().catch(() => undefined);
+      }
       nativePlaybackStartedAtRef.current = 0;
       setNativePlaybackActive(false);
       setIsPlaying(false);
@@ -1626,7 +1631,9 @@ export default function App() {
 
       if (activeTrackId === trackId) {
         youtubePlaybackRequestRef.current += 1;
-        if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
+        if (nativePlaybackActive || nativePlaybackStartedAtRef.current > 0) {
+          void zunoNativePlayback.stop().catch(() => undefined);
+        }
         setNativePlaybackActive(false);
         nativePlaybackStartedAtRef.current = 0;
         zunoAudioEngine.pause();
