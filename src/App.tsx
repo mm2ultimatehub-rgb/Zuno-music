@@ -919,6 +919,8 @@ export default function App() {
     queueIds: string[],
   ) => {
     try {
+      nativePlaybackStartedAtRef.current = Date.now();
+      setIsPlaying(false);
       zunoAudioEngine.pause();
       let audioUrl = track.audioUrl?.startsWith('https://') ? track.audioUrl : '';
       if (!audioUrl && track.audioFileId) {
@@ -1009,6 +1011,10 @@ export default function App() {
       }
 
       if (activeTrackId === track.id) {
+        if (!nativePlaybackActive && nativePlaybackStartedAtRef.current > 0) {
+          showToast('Ses oynatması hazırlanıyor…');
+          return;
+        }
         if (nativePlaybackActive) {
           const action = isPlaying ? zunoNativePlayback.pause() : zunoNativePlayback.resume();
           void action.then(() => setIsPlaying(!isPlaying))
@@ -1132,6 +1138,7 @@ export default function App() {
       if (!nextId) {
         youtubePlaybackRequestRef.current += 1;
         if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
+        nativePlaybackStartedAtRef.current = 0;
         setNativePlaybackActive(false);
         zunoAudioEngine.pause();
         setIsPlaying(false);
@@ -1146,7 +1153,9 @@ export default function App() {
 
       youtubePlaybackRequestRef.current += 1;
       if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
+      nativePlaybackStartedAtRef.current = 0;
       setNativePlaybackActive(false);
+      setIsPlaying(false);
       setSelectedYoutubeVideo(null);
       setActiveTrackId(nextTrack.id);
       setCurrentTimeSec(0);
@@ -1619,6 +1628,7 @@ export default function App() {
         youtubePlaybackRequestRef.current += 1;
         if (nativePlaybackActive) void zunoNativePlayback.stop().catch(() => undefined);
         setNativePlaybackActive(false);
+        nativePlaybackStartedAtRef.current = 0;
         zunoAudioEngine.pause();
         setIsPlaying(false);
         setCurrentTimeSec(0);
