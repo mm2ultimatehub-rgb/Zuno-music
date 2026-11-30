@@ -127,11 +127,10 @@ export async function ensureNativeLocalAudioFile(
   id: string,
   sourceBlob?: Blob,
 ): Promise<{ uri: string; sizeBytes: number }> {
-  const existing = await NativePlayback.getLocalAudioUri({ id });
-  if (existing.uri) return existing;
-
   const stored = sourceBlob ? null : await getAudioFile(id);
   const blob = sourceBlob || stored?.blob;
+  const existing = await NativePlayback.getLocalAudioUri({ id });
+  if (existing.uri && (!blob || existing.sizeBytes === blob.size)) return existing;
   if (!blob || blob.size <= 0) {
     throw new Error('Yerel müzik dosyası cihaz kütüphanesinde bulunamadı.');
   }
@@ -168,9 +167,6 @@ export async function waitForNativePlaybackReady(
   while (Date.now() < deadline) {
     const state = await NativePlayback.getState();
     if (state.errorMessage) throw new Error(state.errorMessage);
-    if (state.currentMediaId && state.currentMediaId !== mediaId) {
-      throw new Error('Oynatma isteği başka bir parçayla değiştirildi.');
-    }
     if (
       state.currentMediaId === mediaId &&
       state.isReady &&
