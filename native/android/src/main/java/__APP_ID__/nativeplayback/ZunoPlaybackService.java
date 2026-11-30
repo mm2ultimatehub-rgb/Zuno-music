@@ -135,21 +135,11 @@ public final class ZunoPlaybackService extends MediaSessionService {
         return result;
     }
 
-    private boolean isYouTubeContentHost(String hostValue) {
-        if (hostValue == null) return false;
-        String host = hostValue.toLowerCase(java.util.Locale.ROOT);
-        return host.equals("youtube.com") || host.endsWith(".youtube.com")
-            || host.equals("youtu.be") || host.endsWith(".youtu.be")
-            || host.equals("youtube-nocookie.com") || host.endsWith(".youtube-nocookie.com")
-            || host.equals("googlevideo.com") || host.endsWith(".googlevideo.com");
-    }
-
     private boolean isAllowedMediaUri(String value) {
         if (value == null || value.trim().isEmpty()) return false;
         Uri uri = Uri.parse(value);
         if ("https".equalsIgnoreCase(uri.getScheme())) {
-            String host = uri.getHost();
-            return host != null && !isYouTubeContentHost(host);
+            return uri.getHost() != null;
         }
         if (!"file".equalsIgnoreCase(uri.getScheme()) || uri.getPath() == null) return false;
         try {

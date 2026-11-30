@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArtworkImage } from './ArtworkImage';
-import { Pause, Play, SkipForward } from 'lucide-react';
+import { Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import type { Track } from '../types/music';
 
 interface DynamicIslandPlayerProps {
@@ -9,6 +9,7 @@ interface DynamicIslandPlayerProps {
   currentTimeSec: number;
   onExpand: () => void;
   onTogglePlay: () => void;
+  onPrevious: () => void;
   onNext: () => void;
   accentColor: string;
 }
@@ -19,6 +20,7 @@ export const DynamicIslandPlayer: React.FC<DynamicIslandPlayerProps> = ({
   currentTimeSec,
   onExpand,
   onTogglePlay,
+  onPrevious,
   onNext,
   accentColor,
 }) => {
@@ -30,7 +32,7 @@ export const DynamicIslandPlayer: React.FC<DynamicIslandPlayerProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 z-[42] flex justify-center px-3 lg:hidden"
+      className="pointer-events-none fixed inset-x-0 z-[42] flex justify-center px-3 2xl:hidden"
       // Position the compact player above the bottom dock, not over the header.
       style={{ top: 'auto', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 98px)' }}
     >
@@ -74,6 +76,15 @@ export const DynamicIslandPlayer: React.FC<DynamicIslandPlayerProps> = ({
               />
             ))}
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onPrevious}
+          aria-label="Önceki parça"
+          className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 transition-transform active:scale-90 hover:bg-white/15"
+        >
+          <SkipBack className="h-4 w-4" />
         </button>
 
         <button
