@@ -2540,7 +2540,8 @@ export default function App() {
         }
       />
 
-      {!isAndroidNativePlayback() && (\n      <YouTubePlayerModal
+      {!isAndroidNativePlayback() && (
+      <YouTubePlayerModal
         video={selectedYoutubeVideo}
         onPlaybackStateChange={setIsPlaying}
         onStop={() => {
@@ -2554,7 +2555,8 @@ export default function App() {
         onPrevious={selectedYoutubeVideo?.playlistId ? undefined : () => handleSkip('prev')}
         onNext={selectedYoutubeVideo?.playlistId ? undefined : () => handleSkip('next')}
       />
-      )}\n      {/* Album Detail Sheet/Modal */}
+      )}
+      {/* Album Detail Sheet/Modal */}
       <AlbumModal
         album={selectedAlbum}
         tracks={allTracks}
