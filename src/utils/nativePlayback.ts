@@ -84,8 +84,8 @@ interface ZunoPlaybackPlugin {
   setVolume(options: { volume: number }): Promise<void>;
   getState(): Promise<NativePlaybackState>;
   beginLocalAudioImport(options: { id: string; sizeBytes: number }): Promise<void>;
-  appendLocalAudioChunk(options: { id: string; dataBase64: string }): Promise<{ writtenBytes: number }>;
-  finishLocalAudioImport(options: { id: string }): Promise<{ uri: string; sizeBytes: number }>;
+  appendLocalAudioChunk(options: { id: string; dataBase64: string; sizeBytes: number }): Promise<{ writtenBytes: number }>;
+  finishLocalAudioImport(options: { id: string; sizeBytes: number }): Promise<{ uri: string; sizeBytes: number }>;
   cancelLocalAudioImport(options: { id: string }): Promise<void>;
   getLocalAudioUri(options: { id: string }): Promise<{ uri: string; sizeBytes: number }>;
   deleteLocalAudio(options: { id: string }): Promise<void>;
@@ -144,12 +144,12 @@ export async function ensureNativeLocalAudioFile(
     for (let offset = 0; offset < blob.size; offset += NATIVE_AUDIO_CHUNK_BYTES) {
       const chunk = blob.slice(offset, Math.min(offset + NATIVE_AUDIO_CHUNK_BYTES, blob.size));
       const encoded = arrayBufferToBase64(await chunk.arrayBuffer());
-      const result = await NativePlayback.appendLocalAudioChunk({ id, dataBase64: encoded });
+      const result = await NativePlayback.appendLocalAudioChunk({ id, dataBase64: encoded, sizeBytes: blob.size });
       if (result.writtenBytes !== chunk.size) {
         throw new Error('Yerel müzik aktarımı eksik tamamlandı.');
       }
     }
-    const saved = await NativePlayback.finishLocalAudioImport({ id });
+    const saved = await NativePlayback.finishLocalAudioImport({ id, sizeBytes: blob.size });
     if (!saved.uri || saved.sizeBytes !== blob.size) {
       throw new Error('Yerel müzik dosyası doğrulanamadı.');
     }
