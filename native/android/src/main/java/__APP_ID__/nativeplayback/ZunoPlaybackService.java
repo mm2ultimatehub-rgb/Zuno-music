@@ -35,8 +35,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
     public static final String ACTION_PAUSE = "__APP_ID__.PAUSE";
     public static final String ACTION_RESUME = "__APP_ID__.RESUME";
     public static final String ACTION_STOP = "__APP_ID__.STOP";
-    private static final String FALLBACK_USER_AGENT =
-        "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip";
+    private static final String FALLBACK_USER_AGENT = "ZUNO Music Android";
 
     private static volatile ZunoPlaybackService instance;
     private static volatile String lastPlaybackError = "";
@@ -136,10 +135,22 @@ public final class ZunoPlaybackService extends MediaSessionService {
         return result;
     }
 
+    private boolean isYouTubeContentHost(String hostValue) {
+        if (hostValue == null) return false;
+        String host = hostValue.toLowerCase(java.util.Locale.ROOT);
+        return host.equals("youtube.com") || host.endsWith(".youtube.com")
+            || host.equals("youtu.be") || host.endsWith(".youtu.be")
+            || host.equals("youtube-nocookie.com") || host.endsWith(".youtube-nocookie.com")
+            || host.equals("googlevideo.com") || host.endsWith(".googlevideo.com");
+    }
+
     private boolean isAllowedMediaUri(String value) {
         if (value == null || value.trim().isEmpty()) return false;
         Uri uri = Uri.parse(value);
-        if ("https".equalsIgnoreCase(uri.getScheme())) return uri.getHost() != null;
+        if ("https".equalsIgnoreCase(uri.getScheme())) {
+            String host = uri.getHost();
+            return host != null && !isYouTubeContentHost(host);
+        }
         if (!"file".equalsIgnoreCase(uri.getScheme()) || uri.getPath() == null) return false;
         try {
             File directory = new File(getFilesDir(), "zuno-local-audio").getCanonicalFile();
