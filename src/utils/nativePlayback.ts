@@ -83,6 +83,7 @@ interface ZunoPlaybackPlugin {
   setPlaybackRate(options: { rate: number }): Promise<void>;
   setVolume(options: { volume: number }): Promise<void>;
   getState(): Promise<NativePlaybackState>;
+  resolveAudio(options: { videoId: string }): Promise<NativeResolvedAudioStream>;
   beginLocalAudioImport(options: { id: string; sizeBytes: number }): Promise<void>;
   appendLocalAudioChunk(options: { id: string; dataBase64: string; sizeBytes: number }): Promise<{ writtenBytes: number }>;
   finishLocalAudioImport(options: { id: string; sizeBytes: number }): Promise<{ uri: string; sizeBytes: number }>;
