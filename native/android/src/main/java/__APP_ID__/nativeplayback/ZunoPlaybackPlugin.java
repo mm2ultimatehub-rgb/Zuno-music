@@ -2,6 +2,7 @@ package __APP_ID__.nativeplayback;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Base64;
 import androidx.core.content.ContextCompat;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.MediaItem;
@@ -20,6 +21,9 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,6 +33,180 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "ZunoPlayback")
 public final class ZunoPlaybackPlugin extends Plugin {
     private static final int DOWNLOAD_STOP_REASON_USER = 1;
+    private static final long MAX_LOCAL_AUDIO_BYTES = 512L * 1024L * 1024L;
+    private static final int MAX_LOCAL_AUDIO_CHUNK_BYTES = 256 * 1024;
+
+    private File localAudioDirectory() throws IOException {
+        File directory = new File(getContext().getFilesDir(), "zuno-local-audio").getCanonicalFile();
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new IOException("Could not create the local audio directory.");
+        }
+        if (!directory.isDirectory()) {
+            throw new IOException("The local audio storage path is not a directory.");
+        }
+        return directory;
+    }
+
+    private File localAudioFile(String id, String suffix) throws IOException {
+        if (id == null || !id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,159}")) {
+            throw new IllegalArgumentException("Invalid local audio ID.");
+        }
+        File directory = localAudioDirectory();
+        File file = new File(directory, id + suffix).getCanonicalFile();
+        if (!directory.equals(file.getParentFile())) {
+            throw new IllegalArgumentException("Local audio path escaped app storage.");
+        }
+        return file;
+    }
+
+    private boolean isAllowedPlaybackUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        Uri uri = Uri.parse(value);
+        if ("https".equalsIgnoreCase(uri.getScheme())) {
+            return uri.getHost() != null;
+        }
+        if (!"file".equalsIgnoreCase(uri.getScheme()) || uri.getPath() == null) return false;
+        try {
+            File directory = localAudioDirectory();
+            File file = new File(uri.getPath()).getCanonicalFile();
+            return directory.equals(file.getParentFile())
+                && file.getName().endsWith(".audio")
+                && file.isFile()
+                && file.length() > 0L;
+        } catch (IOException error) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void beginLocalAudioImport(PluginCall call) {
+        try {
+            String id = call.getString("id", "");
+            long expectedSize = call.getData().optLong("sizeBytes", -1L);
+            if (expectedSize <= 0L || expectedSize > MAX_LOCAL_AUDIO_BYTES) {
+                throw new IllegalArgumentException("Local audio file size must be between 1 byte and 512 MB.");
+            }
+            File part = localAudioFile(id, ".part");
+            if (part.exists() && !part.delete()) {
+                throw new IOException("Could not clear an incomplete local audio transfer.");
+            }
+            if (!part.createNewFile()) {
+                throw new IOException("Could not begin local audio transfer.");
+            }
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not begin local audio transfer: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
+    public void appendLocalAudioChunk(PluginCall call) {
+        try {
+            String id = call.getString("id", "");
+            long expectedSize = call.getData().optLong("sizeBytes", -1L);
+            String encoded = call.getString("dataBase64", "");
+            if (expectedSize <= 0L || expectedSize > MAX_LOCAL_AUDIO_BYTES || encoded.isEmpty()) {
+                throw new IllegalArgumentException("Invalid local audio chunk.");
+            }
+            byte[] bytes = Base64.decode(encoded, Base64.DEFAULT);
+            if (bytes.length == 0 || bytes.length > MAX_LOCAL_AUDIO_CHUNK_BYTES) {
+                throw new IllegalArgumentException("Local audio chunk exceeds the 256 KB limit.");
+            }
+            File part = localAudioFile(id, ".part");
+            if (!part.isFile() || part.length() + bytes.length > expectedSize
+                || part.length() + bytes.length > MAX_LOCAL_AUDIO_BYTES) {
+                throw new IOException("Local audio chunk does not match the expected file size.");
+            }
+            try (FileOutputStream output = new FileOutputStream(part, true)) {
+                output.write(bytes);
+                output.flush();
+            }
+            JSObject result = new JSObject();
+            result.put("writtenBytes", bytes.length);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Could not write local audio chunk: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
+    public void finishLocalAudioImport(PluginCall call) {
+        try {
+            String id = call.getString("id", "");
+            long expectedSize = call.getData().optLong("sizeBytes", -1L);
+            File part = localAudioFile(id, ".part");
+            File audio = localAudioFile(id, ".audio");
+            if (expectedSize <= 0L || expectedSize > MAX_LOCAL_AUDIO_BYTES
+                || !part.isFile() || part.length() != expectedSize) {
+                throw new IOException("Local audio transfer is incomplete or has an unexpected size.");
+            }
+            if (audio.exists() && !audio.delete()) {
+                throw new IOException("Could not replace the previous native audio file.");
+            }
+            if (!part.renameTo(audio)) {
+                throw new IOException("Could not finalize the local audio file.");
+            }
+            JSObject result = new JSObject();
+            result.put("uri", Uri.fromFile(audio).toString());
+            result.put("sizeBytes", audio.length());
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Could not finalize local audio: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
+    public void cancelLocalAudioImport(PluginCall call) {
+        try {
+            String id = call.getString("id", "");
+            File part = localAudioFile(id, ".part");
+            if (part.exists() && !part.delete()) {
+                throw new IOException("Could not remove incomplete local audio.");
+            }
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not cancel local audio import: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
+    public void getLocalAudioUri(PluginCall call) {
+        try {
+            String id = call.getString("id", "");
+            File audio = localAudioFile(id, ".audio");
+            JSObject result = new JSObject();
+            result.put("uri", audio.isFile() && audio.length() > 0L ? Uri.fromFile(audio).toString() : "");
+            result.put("sizeBytes", audio.isFile() ? audio.length() : 0L);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Could not locate native local audio: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
+    public void deleteLocalAudio(PluginCall call) {
+        try {
+            String id = call.getString("id", "");
+            File audio = localAudioFile(id, ".audio");
+            File part = localAudioFile(id, ".part");
+            ZunoPlaybackService service = ZunoPlaybackService.getInstance();
+            ExoPlayer player = service == null ? null : service.getPlayer();
+            if (player != null && player.getCurrentMediaItem() != null
+                && id.equals(player.getCurrentMediaItem().mediaId)) {
+                player.stop();
+                player.clearMediaItems();
+            }
+            if (audio.exists() && !audio.delete()) {
+                throw new IOException("Could not delete the local audio file.");
+            }
+            if (part.exists() && !part.delete()) {
+                throw new IOException("Could not delete an incomplete local audio file.");
+            }
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not delete native local audio: " + error.getMessage(), error);
+        }
+    }
     private static final ExecutorService DOWNLOAD_QUERY_EXECUTOR =
         Executors.newSingleThreadExecutor();
 
@@ -252,8 +430,8 @@ public final class ZunoPlaybackPlugin extends Plugin {
     @PluginMethod
     public void play(PluginCall call) {
         String url = call.getString("url");
-        if (url == null || !url.startsWith("https://")) {
-            call.reject("A valid HTTPS audio stream URL is required.");
+        if (!isAllowedPlaybackUrl(url)) {
+            call.reject("Playback accepts HTTPS audio sources or files imported into ZUNO's private audio storage.");
             return;
         }
         Intent intent = new Intent(getContext(), ZunoPlaybackService.class)
@@ -414,6 +592,8 @@ public final class ZunoPlaybackPlugin extends Plugin {
         state.put("isPlaying", player != null && player.isPlaying());
         state.put("playWhenReady", player != null && player.getPlayWhenReady());
         state.put("isLoading", player != null && player.isLoading());
+        state.put("isReady", player != null && player.getPlaybackState() == Player.STATE_READY);
+        state.put("playbackState", player == null ? Player.STATE_IDLE : player.getPlaybackState());
         state.put("isEnded", player != null && player.getPlaybackState() == Player.STATE_ENDED);
         state.put("isForegroundService", service != null && service.isPlaybackOngoing());
         state.put("positionMs", player == null ? 0L : player.getCurrentPosition());
