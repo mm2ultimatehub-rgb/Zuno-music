@@ -891,14 +891,53 @@ export default function App() {
       setIsPlaying(false);
       setRecentIds((previous) => [track.id, ...previous.filter((id) => id !== track.id)].slice(0, 12));
 
-      // YouTube audiovisual content must stay in the official, visible YouTube
-      // player. ZUNO does not extract a separate audio stream or start a hidden
-      // background player. The embedded player also preserves YouTube controls,
-      // attribution and ads.
+      // Resolve a short-lived online audio URL at play time and hand it to
+      // ZUNO's persistent Android Media3 foreground player.
+      if (isAndroidNativePlayback()) {
+        const requestId = youtubePlaybackRequestRef.current;
+        setSelectedYoutubeVideo(null);
+        try {
+          const stream = await zunoNativePlayback.resolveAudio({ videoId: track.providerTrackId });
+          if (requestId !== youtubePlaybackRequestRef.current) return;
+          nativePlaybackStartedAtRef.current = Date.now();
+          await zunoNativePlayback.play({
+            id: track.id, url: stream.url, title: track.title, artist: track.artist,
+            album: track.album, artworkUrl: track.coverUrl, userAgent: stream.userAgent,
+            requestHeaders: stream.requestHeaders || {},
+          });
+          await waitForNativePlaybackReady(track.id);
+          if (requestId !== youtubePlaybackRequestRef.current) return;
+          setNativePlaybackActive(true);
+          setIsPlaying(true);
+          nativePlaybackStartedAtRef.current = Date.now();
+          const nativeQueue: NativePlaybackTrack[] = [];
+          for (const queued of orderedQueue.slice(0, 60)) {
+            if (requestId !== youtubePlaybackRequestRef.current) return;
+            const resolved = queued.id === track.id ? stream
+              : await zunoNativePlayback.resolveAudio({ videoId: queued.providerTrackId! });
+            nativeQueue.push({
+              id: queued.id, url: resolved.url, title: queued.title, artist: queued.artist,
+              album: queued.album, artworkUrl: queued.coverUrl, userAgent: resolved.userAgent,
+              requestHeaders: resolved.requestHeaders || {},
+            });
+          }
+          const startIndex = nativeQueue.findIndex(item => item.id === track.id);
+          if (nativeQueue.length > 1 && startIndex >= 0 && requestId === youtubePlaybackRequestRef.current) {
+            await zunoNativePlayback.setQueue({ tracks: nativeQueue, startIndex });
+          }
+        } catch (error) {
+          if (requestId !== youtubePlaybackRequestRef.current) return;
+          setNativePlaybackActive(false);
+          setIsPlaying(false);
+          nativePlaybackStartedAtRef.current = 0;
+          showToast(error instanceof Error ? error.message : 'Çevrim içi ses akışı açılamadı.');
+        }
+        return;
+      }
       setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
-      showToast('YouTube’un resmî oynatıcısı açılıyor: ' + track.title);
+      showToast('YouTube oynatıcısı açılıyor: ' + track.title);
     },
-    [allTracks, nativePlaybackActive, showToast, youtubeMusicTracks]
+    [allTracks, nativePlaybackActive, showToast, youtubeMusicTracks, isAndroidNativePlayback, zunoNativePlayback, waitForNativePlaybackReady]
   );
 
   useEffect(() => {
