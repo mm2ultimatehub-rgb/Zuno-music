@@ -376,7 +376,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsError, setLyricsError] = useState(false);
   const [lyricsRetryKey, setLyricsRetryKey] = useState(0);
-  const activeLyricRef = useRef<HTMLDivElement | null>(null);
+  const activeLyricRef = useRef<HTMLButtonElement | null>(null);
 
   const activeLyricIndex = (() => {
     if (!lyrics?.lines.length) return -1;
@@ -564,7 +564,7 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
 
         {/* Center Stage: Cover / Lyrics / Queue */}
         {centerMode === 'cover' ? (
-          <div className="my-auto flex flex-col items-center py-6">
+          <div className="my-auto flex flex-col items-center py-6 zuno-player-panel-enter">
             <div
               onPointerDown={(e) => {
                 coverSwipeRef.current = { active: true, startX: e.clientX, lastX: e.clientX };
@@ -601,13 +601,13 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
                 referrerPolicy="no-referrer"
                 draggable={false}
                 className={`relative h-full w-full rounded-[28px] object-cover shadow-2xl transition-transform duration-500 ${
-                  isPlaying ? 'scale-100' : 'scale-[0.95] opacity-90'
+                  isPlaying ? 'scale-100 zuno-artwork-live' : 'scale-[0.95] opacity-90'
                 }`}
               />
             </div>
           </div>
         ) : centerMode === 'lyrics' ? (
-          <div className="my-4 flex min-h-[260px] flex-1 flex-col rounded-3xl border border-white/10 bg-black/35 p-5 text-center backdrop-blur-xl">
+          <div className="my-4 flex min-h-[260px] flex-1 flex-col rounded-3xl border border-white/10 bg-black/35 p-5 text-center backdrop-blur-xl zuno-player-panel-enter">
             <div className="mb-4 flex items-center justify-center gap-2 text-white/70">
               <Mic2 className="h-5 w-5" />
               <h2 className="font-display text-base font-semibold">{tr("Şarkı Sözleri")}</h2>
@@ -647,17 +647,24 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
                 {lyrics.lines.map((line, index) => {
                   const active = index === activeLyricIndex;
                   const past = activeLyricIndex >= 0 && index < activeLyricIndex;
+                  const seekRatio = track.durationSec > 0
+                    ? clamp(line.timeMs / (track.durationSec * 1000), 0, 1)
+                    : 0;
                   return (
-                    <div
+                    <button
                       key={String(line.timeMs) + "-" + index}
+                      type="button"
                       ref={active ? activeLyricRef : null}
-                      className={`mx-auto max-w-xl text-center text-lg font-semibold leading-relaxed transition-all duration-300 ${
+                      onClick={() => onSeekRatio(seekRatio)}
+                      aria-label={line.text + ' · ' + formatDuration(Math.floor(line.timeMs / 1000))}
+                      aria-pressed={active}
+                      className={`zuno-lyric-line mx-auto block w-full max-w-xl rounded-xl px-3 py-2 text-center text-lg font-semibold leading-relaxed transition-all duration-300 ${
                         active ? 'scale-[1.02] text-white' : past ? 'text-white/40' : 'text-white/65'
                       }`}
                       style={active ? { color: activeAccent, textShadow: `0 0 24px ${activeAccent}55` } : undefined}
                     >
                       {line.text}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -677,7 +684,7 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
           </div>
 
         ) : (
-          <div className="my-4 flex-1 overflow-y-auto rounded-3xl border border-white/10 bg-black/35 p-4 backdrop-blur-xl max-h-[380px]">
+          <div className="my-4 flex-1 overflow-y-auto rounded-3xl border border-white/10 bg-black/35 p-4 backdrop-blur-xl max-h-[380px] zuno-player-panel-enter">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-display text-base font-semibold">
                 Çalma Sırası ({queueTracks.length})
