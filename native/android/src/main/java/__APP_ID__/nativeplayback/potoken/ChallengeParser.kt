@@ -115,7 +115,7 @@ internal fun parseIntegrityToken(rawResponse: String): Pair<String, Long> {
 
 internal fun stringToJsUint8Array(identifier: String): String {
     val bytes = identifier.toByteArray(Charsets.UTF_8)
-    return "new Uint8Array([\${bytes.joinToString(",") { (it.toInt() and 0xFF).toString() }}])"
+    return "new Uint8Array([${bytes.joinToString(",") { (it.toInt() and 0xFF).toString() }}])"
 }
 
 internal fun commaSeparatedBytesToBase64(commaBytes: String): String {
@@ -127,5 +127,5 @@ private fun base64ToJsUint8Array(base64: String): String {
     val normalized = base64.replace('-', '+').replace('_', '/').replace('.', '=')
     val padded = normalized + "=".repeat((4 - normalized.length % 4) % 4)
     val bytes = Base64.decode(padded, Base64.DEFAULT)
-    return "new Uint8Array([\${bytes.joinToString(",") { (it.toInt() and 0xFF).toString() }}])"
+    return "new Uint8Array([${bytes.joinToString(",") { (it.toInt() and 0xFF).toString() }}])"
 }
