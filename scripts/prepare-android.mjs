@@ -125,26 +125,27 @@ if (keystorePath) {
     + gradle.slice(releaseBlock.open + 1);
 }
 
-const dependenciesBlock = locateBlock(gradle, /\bdependencies\s*\{/);
+const dependenciesBlock = locateBlock(gradle, /\\bdependencies\\s*\\{/);
 if (!dependenciesBlock) throw new Error('Could not locate Android dependencies block.');
+let extraDependencies = '';
 if (!gradle.includes('androidx.media3:media3-exoplayer')) {
-  const media3Dependencies = `
+  extraDependencies += `
     implementation "androidx.media3:media3-exoplayer:1.11.1"
     implementation "androidx.media3:media3-session:1.11.1"
     implementation "androidx.media3:media3-database:1.11.1"
 `;
-  gradle = gradle.slice(0, dependenciesBlock.close) + media3Dependencies + gradle.slice(dependenciesBlock.close);
 }
-
 if (!gradle.includes('com.jakewharton.timber:timber')) {
-  const botGuardDependencies = `
+  extraDependencies += `
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
     implementation "com.jakewharton.timber:timber:5.0.1"
     implementation "androidx.collection:collection:1.5.0"
     implementation "androidx.annotation:annotation:1.9.1"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
 `;
-  gradle = gradle.slice(0, dependenciesBlock.close) + botGuardDependencies + gradle.slice(dependenciesBlock.close);
+}
+if (extraDependencies) {
+  gradle = gradle.slice(0, dependenciesBlock.close) + extraDependencies + gradle.slice(dependenciesBlock.close);
 }
 
 
