@@ -113,7 +113,7 @@ function loadInitialState(): PersistedState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      const savedSettings = parsed.settings || {};
+      const savedSettings: Partial<ZunoSettings> = parsed.settings || {};
       return {
         settings: {
           ...DEFAULT_SETTINGS,
