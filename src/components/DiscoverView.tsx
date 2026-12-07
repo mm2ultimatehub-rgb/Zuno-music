@@ -223,7 +223,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           {tr('Şarkı, sanatçı, albüm veya podcast ara')}
         </label>
         <div
-          className={`flex items-center gap-3 rounded-2xl border px-4 py-3 transition-colors ${
+          className={`zuno-search-surface flex items-center gap-3 rounded-2xl border px-4 py-3 transition-colors ${
             darkMode
               ? 'border-white/10 bg-[#11151e] focus-within:border-white/25'
               : 'border-slate-200 bg-white focus-within:border-slate-400 shadow-sm'
@@ -314,7 +314,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     onQueryChange(genre.search);
                     onSubmitSearch(genre.search);
                   }}
-                  className="zuno-press group relative h-[148px] overflow-hidden rounded-[23px] border p-3.5 text-left transition-all duration-300"
+                  className="zuno-press zuno-genre-tile group relative h-[148px] overflow-hidden rounded-[23px] border p-3.5 text-left transition-all duration-300"
                   style={{
                     borderColor: genre.accent,
                     background: darkMode
@@ -358,7 +358,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <button
                 type="button"
                 onClick={() => onPlayTrack(recommendations[0].track, recommendations.map((item) => item.track.id))}
-                className="zuno-press relative flex w-full items-center gap-3 overflow-hidden rounded-3xl border p-4 text-left"
+                className="zuno-press zuno-recommendation-hero relative flex w-full items-center gap-3 overflow-hidden rounded-3xl border p-4 text-left"
                 style={{
                   borderColor: accentColor + '55',
                   background: darkMode
