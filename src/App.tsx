@@ -1176,7 +1176,10 @@ export default function App() {
 
   const handlePlayTrack = useCallback(
     (track: Track, contextIds?: string[]) => {
-      if (track.provider === 'youtube-music' && track.providerTrackId) {
+      // A completed Android download is already stored in Media3's shared cache.
+      // Route it through the native cache-backed player before attempting online resolution.
+      const canPlayOfflineNative = track.offlineCached && isAndroidNativePlayback();
+      if (track.provider === 'youtube-music' && track.providerTrackId && !canPlayOfflineNative) {
         void startYouTubeMusicTrack(track, contextIds);
         return;
       }
