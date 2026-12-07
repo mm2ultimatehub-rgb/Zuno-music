@@ -101,6 +101,11 @@ public final class ZunoPlaybackService extends MediaSessionService {
             public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
                 String mediaId = mediaItem == null ? "" : mediaItem.mediaId;
                 if (!mediaId.equals(lastObservedMediaId)) {
+                    // A new track supersedes any in-flight recovery for the old one.
+                    if (streamRecoveryInProgress) {
+                        streamRecoveryGeneration++;
+                        streamRecoveryInProgress = false;
+                    }
                     attemptedStreamRecoveries.remove(mediaId);
                     lastObservedMediaId = mediaId;
                 }
