@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from '../utils/i18n';
 import { ArtworkImage } from './ArtworkImage';
-import { AlertCircle, CheckCircle2, Pause, Play, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ListMusic, Pause, Play, RotateCcw, Trash2 } from 'lucide-react';
 import type { DownloadItem, DownloadStatus, Track } from '../types/music';
 import { formatFileSize } from '../utils/zunoLogic';
 import { WaveProgress } from './fluid/WaveProgress';
@@ -12,7 +12,7 @@ interface DownloadsViewProps {
   onTogglePause: (downloadId: string) => void;
   onRetry: (downloadId: string) => void;
   onCancel: (downloadId: string) => void;
-  onPlayTrack: (track: Track) => void;
+  onPlayTrack: (track: Track, contextIds?: string[]) => void;
   accentColor: string;
   darkMode: boolean;
 }
@@ -36,6 +36,17 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   darkMode,
 }) => {
   const tr = useTranslation();
+  const [filter, setFilter] = useState<'all' | 'completed' | 'active' | 'issues'>('all');
+  const completedTracks = downloads
+    .filter((item) => item.status === 'completed')
+    .map((item) => tracks.find((track) => track.id === item.trackId))
+    .filter((track): track is Track => Boolean(track));
+  const filteredDownloads = downloads.filter((item) => {
+    if (filter === 'completed') return item.status === 'completed';
+    if (filter === 'active') return item.status === 'downloading' || item.status === 'queued';
+    if (filter === 'issues') return item.status === 'error';
+    return true;
+  });
   const completedCount = downloads.filter((d) => d.status === 'completed').length;
   const activeCount = downloads.filter(
     (d) => d.status === 'downloading' || d.status === 'queued'
@@ -71,8 +82,47 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             size={54}
             paused={activeCount === 0}
           />
+          {completedTracks.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onPlayTrack(completedTracks[0], completedTracks.map((track) => track.id))}
+              className="zuno-press inline-flex h-10 items-center gap-2 rounded-full px-3.5 text-xs font-semibold"
+              style={{ backgroundColor: accentColor, color: '#0b0e16' }}
+            >
+              <ListMusic className="h-4 w-4" />
+              <span>{tr('İndirilenleri çal')}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Quick download filters */}
+      {downloads.length > 0 && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label={tr('İndirme filtreleri')}>
+          {([
+            { id: 'all', label: tr('Tümü'), count: downloads.length },
+            { id: 'completed', label: tr('İndirilen'), count: completedCount },
+            { id: 'active', label: tr('Etkin'), count: activeCount },
+            { id: 'issues', label: tr('Sorunlu'), count: downloads.filter((item) => item.status === 'error').length },
+          ] as const).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={filter === option.id}
+              onClick={() => setFilter(option.id)}
+              className={'zuno-press inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors ' + (
+                filter === option.id
+                  ? 'border-transparent'
+                  : darkMode ? 'border-white/10 bg-white/[0.035] opacity-70 hover:opacity-100' : 'border-slate-200 bg-white opacity-70 hover:opacity-100'
+              )}
+              style={filter === option.id ? { backgroundColor: accentColor, color: '#0b0e16' } : undefined}
+            >
+              <span>{option.label}</span>
+              <span className="tabular-nums opacity-65">{option.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Download List */}
       {downloads.length === 0 ? (
@@ -84,14 +134,16 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {downloads.map((item) => {
+          {filteredDownloads.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-current/15 px-4 py-10 text-center text-sm opacity-60">{tr('Bu filtrede indirme bulunamadı.')}</div>
+          ) : filteredDownloads.map((item) => {
             const track = tracks.find((t) => t.id === item.trackId);
             if (!track) return null;
 
             return (
               <div
                 key={item.id}
-                className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border p-3.5 transition-colors ${
+                className={`zuno-card-enter flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border p-3.5 transition-colors ${
                   darkMode
                     ? 'border-white/[0.07] bg-[#11151e]'
                     : 'border-slate-200 bg-white shadow-sm'
@@ -153,7 +205,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         type="button"
                         aria-label={`${track.title} ${tr("Oynat")}`}
                         onClick={() => onPlayTrack(track)}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
+                        className="zuno-press inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
                         style={{ backgroundColor: accentColor, color: '#0b0e16' }}
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
@@ -172,7 +224,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                             : `${track.title} indirmeyi durdur`
                         }
                         onClick={() => onTogglePause(item.id)}
-                        className="flex h-11 w-11 items-center justify-center rounded-full border border-current/15 hover:bg-white/10"
+                        className="zuno-press flex h-11 w-11 items-center justify-center rounded-full border border-current/15 hover:bg-white/10"
                       >
                         {item.status === 'paused' ? (
                           <Play className="h-4 w-4" />
@@ -187,7 +239,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         type="button"
                         aria-label={`${track.title} ${tr("Yeniden dene")}`}
                         onClick={() => onRetry(item.id)}
-                        className="flex h-11 w-11 items-center justify-center rounded-full border border-red-400/30 text-red-400 hover:bg-red-500/10"
+                        className="zuno-press flex h-11 w-11 items-center justify-center rounded-full border border-red-400/30 text-red-400 hover:bg-red-500/10"
                       >
                         <RotateCcw className="h-4 w-4" />
                       </button>
@@ -197,7 +249,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       type="button"
                       aria-label={`${track.title} ${tr("İndirmeyi iptal et")}`}
                       onClick={() => onCancel(item.id)}
-                      className="flex h-11 w-11 items-center justify-center rounded-full opacity-65 hover:bg-white/10 hover:opacity-100"
+                      className="zuno-press flex h-11 w-11 items-center justify-center rounded-full opacity-65 hover:bg-white/10 hover:opacity-100"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

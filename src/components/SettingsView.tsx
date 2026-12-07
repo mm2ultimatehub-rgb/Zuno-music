@@ -1,22 +1,20 @@
 import React, { useState } from 'react';
 import { t, useTranslation } from '../utils/i18n';
-import type { AppLanguage } from '../types/music';
+import type { AppLanguage, FluidShapeId, TabIndicatorStyle, ThemeMode, ZunoSettings } from '../types/music';
 import {
   ArrowLeft,
-  Check,
-  Code2,
-  Copy,
+  ChevronDown,
   Download,
   HardDrive,
   Info,
   Palette,
+  Play,
   RefreshCw,
+  Sparkles,
   Sliders,
   Volume2,
 } from 'lucide-react';
-import type { FluidShapeId, TabIndicatorStyle, ThemeMode, ZunoSettings } from '../types/music';
 import { ACCENT_SWATCHES } from '../data/zunoCatalog';
-import { KOTLIN_COMPOSE_SNIPPETS } from '../data/kotlinComposeSnippets';
 import { MorphingSwitch } from './fluid/MorphingSwitch';
 import { LiquidSlider } from './fluid/LiquidSlider';
 import { MorphingLoader } from './fluid/MorphingLoader';
@@ -36,11 +34,8 @@ interface SettingsViewProps {
 }
 
 const KNOB_SHAPES: { id: FluidShapeId; label: string }[] = [
-  { id: 'burst', label: 'Yumuşak yıldız' },
+  { id: 'sq', label: 'Kare' },
   { id: 'sun', label: 'Güneş' },
-  { id: 'pent', label: 'Beşgen' },
-  { id: 'hex', label: 'Altıgen' },
-  { id: 'circ', label: 'Daire' },
 ];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -56,9 +51,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState('Yüklü sürüm: v' + (import.meta.env.VITE_APP_VERSION || '0.1.0'));
   const [updateRelease, setUpdateRelease] = useState<ZunoReleaseCheck | null>(null);
-  const [showComposeCode, setShowComposeCode] = useState(false);
-  const [activeSnippetId, setActiveSnippetId] = useState(KOTLIN_COMPOSE_SNIPPETS[0].id);
-  const [copied, setCopied] = useState(false);
 
   const cardCls = darkMode
     ? 'border-white/[0.08] bg-[#11151e]'
@@ -72,11 +64,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const release = await checkForZunoUpdate();
       setUpdateRelease(release);
       if (release.hasUpdate) {
-        setUpdateMsg(
-          `Yeni sürüm bulundu: v${release.latestVersion} (yüklü: v${release.currentVersion})`
-        );
+        setUpdateMsg('Yeni sürüm bulundu: v' + release.latestVersion + ' (yüklü: v' + release.currentVersion + ')');
       } else {
-        setUpdateMsg(`ZUNO v${release.currentVersion} güncel. Son yayımlanan sürüm: v${release.latestVersion}`);
+        setUpdateMsg('ZUNO v' + release.currentVersion + ' güncel. Son yayımlanan sürüm: v' + release.latestVersion);
       }
     } catch (error) {
       setUpdateMsg(error instanceof Error ? error.message : 'Güncelleme denetimi başarısız.');
@@ -97,260 +87,173 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const activeSnippet =
-    KOTLIN_COMPOSE_SNIPPETS.find((s) => s.id === activeSnippetId) || KOTLIN_COMPOSE_SNIPPETS[0];
-
-  const handleCopyCode = () => {
-    navigator.clipboard?.writeText(activeSnippet.code).catch(() => {});
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
-  };
+  const groupCls = 'rounded-3xl border p-4 ' + cardCls;
+  const summaryCls = 'flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl py-1 [&::-webkit-details-marker]:hidden';
+  const subTextCls = 'text-xs opacity-65';
 
   return (
-    <div className="space-y-6 pb-10">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            aria-label={tr("Geri dön")}
-            onClick={onBack}
-            className={`flex h-11 w-11 items-center justify-center rounded-full border ${
-              darkMode ? 'border-white/10 hover:bg-white/10' : 'border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight">{t('settings', language)}</h1>
-            <p className="text-xs opacity-65">{t('settingsSubtitle', language)}</p>
-          </div>
-        </div>
-
+    <div className="space-y-4 pb-10">
+      <header className="flex items-center gap-3">
         <button
           type="button"
-          onClick={() => setShowComposeCode((v) => !v)}
-          className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-xs font-semibold transition-colors ${
-            showComposeCode
-              ? 'border-transparent'
-              : darkMode
-                ? 'border-white/15 bg-white/5 hover:bg-white/10'
-                : 'border-slate-300 bg-white hover:bg-slate-100'
-          }`}
-          style={
-            showComposeCode
-              ? { backgroundColor: settings.accentColor, color: '#0b0e16' }
-              : undefined
-          }
+          aria-label={tr('Geri dön')}
+          onClick={onBack}
+          className={'flex h-10 w-10 items-center justify-center rounded-full border ' + (darkMode ? 'border-white/10 hover:bg-white/10' : 'border-slate-200 hover:bg-slate-100')}
         >
-          <Code2 className="h-4 w-4" />
-          <span>{tr("Kotlin Compose")}</span>
+          <ArrowLeft className="h-5 w-5" />
         </button>
-      </div>
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-bold tracking-tight">{t('settings', language)}</h1>
+          <p className={subTextCls}>{tr('Temel görünüm ve dinleme tercihleri')}</p>
+        </div>
+      </header>
 
-      {/* Optional Kotlin + Jetpack Compose Reference Drawer */}
-      {showComposeCode && (
-        <section className={`rounded-3xl border p-5 space-y-4 ${cardCls}`}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-base font-semibold">
-                {tr("Jetpack Compose Bileşen Kodları")}
-              </h2>
-              <p className="text-xs opacity-65">{activeSnippet.description}</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
-              style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}
-            >
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? tr("Kopyalandı") : tr("Kodu Kopyala")}</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {KOTLIN_COMPOSE_SNIPPETS.map((sn) => (
-              <button
-                key={sn.id}
-                type="button"
-                onClick={() => setActiveSnippetId(sn.id)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  sn.id === activeSnippet.id
-                    ? 'border-transparent text-[#0b0e16]'
-                    : 'border-current/15 opacity-75 hover:opacity-100'
-                }`}
-                style={
-                  sn.id === activeSnippet.id ? { backgroundColor: settings.accentColor } : undefined
-                }
-              >
-                {sn.fileName}
-              </button>
-            ))}
-          </div>
-
-          <pre className="overflow-x-auto rounded-2xl bg-[#07090e] p-4 text-xs text-slate-200 font-mono-num leading-relaxed border border-white/10">
-            <code>{activeSnippet.code}</code>
-          </pre>
-        </section>
-      )}
-
-      {/* App language */}
-      <section className={`rounded-3xl border p-5 space-y-3 ${cardCls}`}>
-        <h2 className="font-display text-base font-semibold">{t('language', language)}</h2>
-        <p className="text-xs opacity-65">{t('languageHint', language)}</p>
+      <section className={groupCls + ' space-y-3'}>
+        <div>
+          <h2 className="font-display text-base font-semibold">{t('language', language)}</h2>
+          <p className={subTextCls}>{t('languageHint', language)}</p>
+        </div>
         <div className="grid grid-cols-3 gap-2">
           {([['tr', 'Türkçe'], ['en', 'English'], ['ru', 'Русский']] as [AppLanguage, string][]).map(([value, label]) => (
-            <button key={value} type="button" onClick={() => onUpdate({ language: value })}
+            <button
+              key={value}
+              type="button"
+              onClick={() => onUpdate({ language: value })}
               aria-pressed={language === value}
-              className={`h-10 rounded-xl border text-sm font-medium transition-colors ${language === value ? 'border-transparent' : 'border-current/15 opacity-75'}`}
-              style={language === value ? { backgroundColor: settings.accentColor, color: '#0b0e16' } : undefined}>
+              className={'h-10 rounded-xl border text-sm font-medium transition-colors ' + (language === value ? 'border-transparent' : 'border-current/15 opacity-75')}
+              style={language === value ? { backgroundColor: settings.accentColor, color: '#0b0e16' } : undefined}
+            >
               {label}
             </button>
           ))}
         </div>
       </section>
 
-      {/* Görünüm & Tema */}
-      <section className={`rounded-3xl border p-5 space-y-5 ${cardCls}`}>
+      <section className={groupCls + ' space-y-4'}>
         <div className="flex items-center gap-2.5">
           <Palette className="h-5 w-5" style={{ color: settings.accentColor }} />
-          <h2 className="font-display text-base font-semibold">{tr("Görünüm ve Tema")}</h2>
+          <h2 className="font-display text-base font-semibold">{tr('Görünüm ve Tema')}</h2>
         </div>
 
-        {/* Theme Mode */}
         <div className="space-y-2">
-          <div className="text-xs font-medium opacity-70">{tr("Tema modu")}</div>
-          <div
-            className={`grid grid-cols-3 gap-1 rounded-2xl p-1 ${
-              darkMode ? 'bg-white/[0.05]' : 'bg-slate-100'
-            }`}
-          >
-            {(
-              [
-                { id: 'dark', label: tr('Koyu tema') },
-                { id: 'light', label: tr('Açık tema') },
-                { id: 'system', label: tr('Sistem') },
-              ] as { id: ThemeMode; label: string }[]
-            ).map((opt) => (
+          <div className="text-xs font-medium opacity-70">{tr('Tema modu')}</div>
+          <div className={'grid grid-cols-3 gap-1 rounded-2xl p-1 ' + (darkMode ? 'bg-white/[0.05]' : 'bg-slate-100')}>
+            {([
+              { id: 'dark', label: tr('Koyu tema') },
+              { id: 'light', label: tr('Açık tema') },
+              { id: 'system', label: tr('Sistem') },
+            ] as { id: ThemeMode; label: string }[]).map((option) => (
               <button
-                key={opt.id}
+                key={option.id}
                 type="button"
-                onClick={() => onUpdate({ theme: opt.id })}
-                className={`h-10 rounded-xl text-xs font-semibold transition-colors ${
-                  settings.theme === opt.id
-                    ? 'shadow-sm'
-                    : 'opacity-65 hover:opacity-100'
-                }`}
-                style={
-                  settings.theme === opt.id
-                    ? { backgroundColor: settings.accentColor, color: '#0b0e16' }
-                    : undefined
-                }
+                onClick={() => onUpdate({ theme: option.id })}
+                className={'h-9 rounded-xl text-xs font-semibold transition-colors ' + (settings.theme === option.id ? 'shadow-sm' : 'opacity-65 hover:opacity-100')}
+                style={settings.theme === option.id ? { backgroundColor: settings.accentColor, color: '#0b0e16' } : undefined}
               >
-                {opt.label}
+                {option.label}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Accent Swatches */}
-        <div className="space-y-2.5">
-          <div className="text-xs font-medium opacity-70">{tr("Vurgu rengi")}</div>
+        <div className="space-y-2">
+          <div className="text-xs font-medium opacity-70">{tr('Vurgu rengi')}</div>
           <div className="flex flex-wrap items-center gap-3">
-            {ACCENT_SWATCHES.map((sw) => {
-              const selected = settings.accentColor.toLowerCase() === sw.hex.toLowerCase();
+            {ACCENT_SWATCHES.map((swatch) => {
+              const selected = settings.accentColor.toLowerCase() === swatch.hex.toLowerCase();
               return (
                 <button
-                  key={sw.hex}
+                  key={swatch.hex}
                   type="button"
-                  aria-label={sw.label}
+                  aria-label={swatch.label}
                   aria-pressed={selected}
-                  onClick={() => onUpdate({ accentColor: sw.hex })}
-                  className={`h-8 w-8 rounded-full border-2 transition-transform ${
-                    selected ? 'scale-110 border-white ring-2 ring-white/30' : 'border-transparent'
-                  }`}
-                  style={{ backgroundColor: sw.hex }}
+                  onClick={() => onUpdate({ accentColor: swatch.hex })}
+                  className={'h-8 w-8 rounded-full border-2 transition-transform ' + (selected ? 'scale-110 border-white ring-2 ring-white/30' : 'border-transparent')}
+                  style={{ backgroundColor: swatch.hex }}
                 />
               );
             })}
-            <label className="inline-flex items-center gap-2 text-xs opacity-75 cursor-pointer">
-              <span>{tr("Özel")}</span>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs opacity-75">
+              <span>{tr('Özel')}</span>
               <input
                 type="color"
-                aria-label={tr("Özel vurgu rengi")}
+                aria-label={tr('Özel vurgu rengi')}
                 value={settings.accentColor}
-                onChange={(e) => onUpdate({ accentColor: e.target.value })}
+                onChange={(event) => onUpdate({ accentColor: event.target.value })}
                 className="h-8 w-9 cursor-pointer rounded-lg border border-current/15 bg-transparent p-0"
               />
             </label>
           </div>
         </div>
 
-        {/* Tab Indicator & Knob Shape */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-2">
-            <div className="text-xs font-medium opacity-70">{tr("Alt sekme göstergesi")}</div>
-            <div
-              className={`grid grid-cols-3 gap-1 rounded-2xl p-1 ${
-                darkMode ? 'bg-white/[0.05]' : 'bg-slate-100'
-              }`}
-            >
-              {(
-                [
-                  { id: 'pill', label: tr('Akan hap') },
-                  { id: 'shape', label: tr('Şekil') },
-                  { id: 'line', label: tr('Dalga') },
-                ] as { id: TabIndicatorStyle; label: string }[]
-              ).map((m) => (
+            <div className="text-xs font-medium opacity-70">{tr('Alt sekme göstergesi')}</div>
+            <div className={'grid grid-cols-2 gap-1 rounded-2xl p-1 ' + (darkMode ? 'bg-white/[0.05]' : 'bg-slate-100')}>
+              {([
+                { id: 'pill', label: tr('Akan hap') },
+                { id: 'line', label: tr('Dalga') },
+              ] as { id: TabIndicatorStyle; label: string }[]).map((option) => (
                 <button
-                  key={m.id}
+                  key={option.id}
                   type="button"
-                  onClick={() => onUpdate({ tabStyle: m.id })}
-                  className={`h-9 rounded-xl text-xs font-medium transition-colors ${
-                    settings.tabStyle === m.id ? 'bg-white/15 font-semibold' : 'opacity-65'
-                  }`}
+                  onClick={() => onUpdate({ tabStyle: option.id })}
+                  className={'h-9 rounded-xl text-xs font-medium transition-colors ' + (settings.tabStyle === option.id ? 'bg-white/15 font-semibold' : 'opacity-65')}
                 >
-                  {m.label}
+                  {option.label}
                 </button>
               ))}
             </div>
           </div>
-
           <div className="space-y-2">
-            <div className="text-xs font-medium opacity-70">{tr("Tutamaç ve rozet şekli")}</div>
-            <div className="flex flex-wrap gap-1.5">
-              {KNOB_SHAPES.map((sh) => (
+            <div className="text-xs font-medium opacity-70">{tr('Kontrol şekli')}</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {KNOB_SHAPES.map((shape) => (
                 <button
-                  key={sh.id}
+                  key={shape.id}
                   type="button"
-                  onClick={() => onUpdate({ knobShape: sh.id })}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    settings.knobShape === sh.id
-                      ? 'border-transparent text-[#0b0e16] font-semibold'
-                      : 'border-current/15 opacity-70 hover:opacity-100'
-                  }`}
-                  style={
-                    settings.knobShape === sh.id
-                      ? { backgroundColor: settings.accentColor }
-                      : undefined
-                  }
+                  onClick={() => onUpdate({ knobShape: shape.id })}
+                  aria-pressed={settings.knobShape === shape.id}
+                  className={'h-9 rounded-xl border text-xs font-medium transition-colors ' + (settings.knobShape === shape.id ? 'border-transparent font-semibold text-[#0b0e16]' : 'border-current/15 opacity-70')}
+                  style={settings.knobShape === shape.id ? { backgroundColor: settings.accentColor } : undefined}
                 >
-                  {sh.label}
+                  {tr(shape.label)}
                 </button>
               ))}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4 pt-1 border-t border-current/[0.07]">
-          <div>
-            <div className="text-sm font-medium">{tr("Dinamik oynatıcı renkleri")}</div>
-            <div className="text-xs opacity-65">{tr("Albüm kapağının renk tonunu oynatıcı arka planına uygula")}</div>
+        <div
+          className="rounded-2xl border p-3.5 transition-colors duration-300"
+          style={{ borderColor: settings.accentColor + '55', background: darkMode ? 'linear-gradient(135deg, ' + settings.accentColor + '18, rgba(255,255,255,.02))' : 'linear-gradient(135deg, ' + settings.accentColor + '12, #ffffff)' }}
+        >
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] opacity-55">{tr('Canlı önizleme')}</span>
+            <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}>{tr(darkMode ? 'Koyu tema' : 'Açık tema')}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}>
+              <Play className="ml-0.5 h-5 w-5 fill-current" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-bold">ZUNO · Music Space</div>
+              <div className="mt-0.5 truncate text-xs opacity-60">{tr('Kendi görünümün, kendi ritmin')}</div>
+              <div className="mt-2 h-1 overflow-hidden rounded-full bg-current/10">
+                <div className="h-full w-[62%] rounded-full transition-all duration-500" style={{ backgroundColor: settings.accentColor }} />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 border-t border-current/[0.07] pt-3">
+          <div className="min-w-0">
+            <div className="text-sm font-medium">{tr('Dinamik oynatıcı renkleri')}</div>
+            <div className={subTextCls}>{tr('Albüm kapağının renk tonunu oynatıcı arka planına uygula')}</div>
           </div>
           <MorphingSwitch
             checked={settings.dynamicPlayerColors}
-            onChange={(v) => onUpdate({ dynamicPlayerColors: v })}
+            onChange={(value) => onUpdate({ dynamicPlayerColors: value })}
             accentColor={settings.accentColor}
             shapeId={settings.knobShape}
             ariaLabel="Dinamik oynatıcı renkleri"
@@ -359,235 +262,255 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Oynatma Ayarları */}
-      <section className={`rounded-3xl border p-5 space-y-4 ${cardCls}`}>
-        <div className="flex items-center gap-2.5">
-          <Sliders className="h-5 w-5" style={{ color: settings.accentColor }} />
-          <h2 className="font-display text-base font-semibold">{tr("Oynatma Ayarları")}</h2>
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="text-sm font-medium">{tr("Aralıksız oynatma (Gapless)")}</div>
-            <div className="text-xs opacity-65">{tr("Albüm içi şarkılar arasında boşluk bırakma")}</div>
+      <details className={groupCls}>
+        <summary className={summaryCls}>
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="h-5 w-5" style={{ color: settings.accentColor }} />
+            <div>
+              <h2 className="font-display text-base font-semibold">{tr('Animasyonlar')}</h2>
+              <p className={subTextCls}>{tr('Hareketin hızını ve dalga etkisini ayarla')}</p>
+            </div>
           </div>
-          <MorphingSwitch
-            checked={settings.gaplessPlayback}
-            onChange={(v) => onUpdate({ gaplessPlayback: v })}
-            accentColor={settings.accentColor}
-            shapeId={settings.knobShape}
-            ariaLabel="Aralıksız oynatma"
-            darkMode={darkMode}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-4 pt-3 border-t border-current/[0.07]">
-          <div>
-            <div className="text-sm font-medium">{tr("Yumuşak geçiş (Crossfade)")}</div>
-            <div className="text-xs opacity-65">{tr("Parça değişimlerinde sesi kademeli karıştır")}</div>
+          <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
+        </summary>
+        <div className="mt-4 space-y-5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <span className="opacity-75">{tr('Animasyon hızı')}</span>
+              <span className="tabular-nums font-mono-num">{settings.animationSpeed.toFixed(1)}x</span>
+            </div>
+            <LiquidSlider
+              value={Math.max(0, Math.min(1, (settings.animationSpeed - 0.5) / 1.5))}
+              onChange={(value) => onUpdate({ animationSpeed: 0.5 + value * 1.5 })}
+              accentColor={settings.accentColor}
+              shapeId={settings.knobShape}
+              waveAmp={settings.waveAmplitude}
+              speed={settings.animationSpeed}
+              height={34}
+              ariaLabel="Animasyon hızı"
+              darkMode={darkMode}
+            />
           </div>
-          <MorphingSwitch
-            checked={settings.crossfadeEnabled}
-            onChange={(v) => onUpdate({ crossfadeEnabled: v })}
-            accentColor={settings.accentColor}
-            shapeId={settings.knobShape}
-            styleMode="liquid"
-            ariaLabel="Yumuşak geçiş"
-            darkMode={darkMode}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-4 pt-3 border-t border-current/[0.07]">
-          <div>
-            <div className="text-sm font-medium">{tr("Dokunuş titreşimi")}</div>
-            <div className="text-xs opacity-65">{tr("Kontrollere basıldığında hafif dokunsal geri bildirim")}</div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <span className="opacity-75">{tr('Dalga yoğunluğu')}</span>
+              <span className="tabular-nums font-mono-num">{Math.round(settings.waveAmplitude * 50)}%</span>
+            </div>
+            <LiquidSlider
+              value={Math.max(0, Math.min(1, settings.waveAmplitude / 2))}
+              onChange={(value) => onUpdate({ waveAmplitude: value * 2 })}
+              accentColor={settings.accentColor}
+              shapeId={settings.knobShape}
+              waveAmp={settings.waveAmplitude}
+              speed={settings.animationSpeed}
+              height={34}
+              ariaLabel="Dalga yoğunluğu"
+              darkMode={darkMode}
+            />
           </div>
-          <MorphingSwitch
-            checked={settings.hapticFeedback}
-            onChange={(v) => onUpdate({ hapticFeedback: v })}
-            accentColor={settings.accentColor}
-            shapeId={settings.knobShape}
-            ariaLabel="Dokunuş titreşimi"
-            darkMode={darkMode}
-          />
         </div>
-      </section>
+      </details>
 
-      {/* Ses Ayarları */}
-      <section className={`rounded-3xl border p-5 space-y-5 ${cardCls}`}>
-        <div className="flex items-center gap-2.5">
-          <Volume2 className="h-5 w-5" style={{ color: settings.accentColor }} />
-          <h2 className="font-display text-base font-semibold">{tr("Ses Ayarları")}</h2>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs font-medium">
-            <span className="opacity-75">{tr("Ana ses seviyesi")}</span>
-            <span className="tabular-nums font-mono-num">{Math.round(settings.volume * 100)}%</span>
+      <details className={groupCls}>
+        <summary className={summaryCls}>
+          <div className="flex items-center gap-2.5">
+            <Sliders className="h-5 w-5" style={{ color: settings.accentColor }} />
+            <div>
+              <h2 className="font-display text-base font-semibold">{tr('Oynatma Ayarları')}</h2>
+              <p className={subTextCls}>{tr('Parça geçişleri ve dokunuş')}</p>
+            </div>
           </div>
-          <LiquidSlider
-            value={settings.volume}
-            onChange={(v) => onUpdate({ volume: v })}
-            accentColor={settings.accentColor}
-            shapeId={settings.knobShape}
-            waveAmp={settings.waveAmplitude}
-            speed={settings.animationSpeed}
-            height={38}
-            ariaLabel="Ana ses seviyesi"
-            darkMode={darkMode}
-          />
+          <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
+        </summary>
+        <div className="mt-4 space-y-4">
+          {([
+            { key: 'gaplessPlayback', title: 'Aralıksız oynatma (Gapless)', description: 'Albüm içi şarkılar arasında boşluk bırakma' },
+            { key: 'crossfadeEnabled', title: 'Yumuşak geçiş (Crossfade)', description: 'Parça değişimlerinde sesi kademeli karıştır' },
+            { key: 'hapticFeedback', title: 'Dokunuş titreşimi', description: 'Kontrollere basıldığında hafif dokunsal geri bildirim' },
+          ] as const).map((setting) => (
+            <div key={setting.key} className="flex items-center justify-between gap-4 border-t border-current/[0.07] pt-3 first:border-0 first:pt-0">
+              <div className="min-w-0">
+                <div className="text-sm font-medium">{tr(setting.title)}</div>
+                <div className={subTextCls}>{tr(setting.description)}</div>
+              </div>
+              <MorphingSwitch
+                checked={settings[setting.key]}
+                onChange={(value) => onUpdate({ [setting.key]: value } as Partial<ZunoSettings>)}
+                accentColor={settings.accentColor}
+                shapeId={settings.knobShape}
+                ariaLabel={setting.title}
+                darkMode={darkMode}
+              />
+            </div>
+          ))}
         </div>
+      </details>
 
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs font-medium">
-            <span className="opacity-75">{tr("Bas güçlendirme (EQ)")}</span>
-            <span className="tabular-nums font-mono-num">{Math.round(settings.bassBoost * 100)}%</span>
+      <details className={groupCls}>
+        <summary className={summaryCls}>
+          <div className="flex items-center gap-2.5">
+            <Volume2 className="h-5 w-5" style={{ color: settings.accentColor }} />
+            <div>
+              <h2 className="font-display text-base font-semibold">{tr('Ses Ayarları')}</h2>
+              <p className={subTextCls}>{tr('Ses seviyesi ve bas')}</p>
+            </div>
           </div>
-          <LiquidSlider
-            value={settings.bassBoost}
-            onChange={(v) => onUpdate({ bassBoost: v })}
-            accentColor={settings.accentColor}
-            shapeId={settings.knobShape}
-            waveAmp={settings.waveAmplitude}
-            speed={settings.animationSpeed}
-            height={38}
-            ariaLabel="Bas güçlendirme"
-            darkMode={darkMode}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-4 pt-2 border-t border-current/[0.07]">
-          <div>
-            <div className="text-sm font-medium">{tr("Ses seviyesi normalizasyonu")}</div>
-            <div className="text-xs opacity-65">{tr("Tüm şarkıları dengeli ses yüksekliğinde çal")}</div>
+          <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
+        </summary>
+        <div className="mt-4 space-y-5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <span className="opacity-75">{tr('Ana ses seviyesi')}</span>
+              <span className="tabular-nums font-mono-num">{Math.round(settings.volume * 100)}%</span>
+            </div>
+            <LiquidSlider
+              value={settings.volume}
+              onChange={(value) => onUpdate({ volume: value })}
+              accentColor={settings.accentColor}
+              shapeId={settings.knobShape}
+              waveAmp={settings.waveAmplitude}
+              speed={settings.animationSpeed}
+              height={34}
+              ariaLabel="Ana ses seviyesi"
+              darkMode={darkMode}
+            />
           </div>
-          <MorphingSwitch
-            checked={settings.audioNormalization}
-            onChange={(v) => onUpdate({ audioNormalization: v })}
-            accentColor={settings.accentColor}
-            shapeId={settings.knobShape}
-            ariaLabel="Ses seviyesi normalizasyonu"
-            darkMode={darkMode}
-          />
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <span className="opacity-75">{tr('Bas güçlendirme (EQ)')}</span>
+              <span className="tabular-nums font-mono-num">{Math.round(settings.bassBoost * 100)}%</span>
+            </div>
+            <LiquidSlider
+              value={settings.bassBoost}
+              onChange={(value) => onUpdate({ bassBoost: value })}
+              accentColor={settings.accentColor}
+              shapeId={settings.knobShape}
+              waveAmp={settings.waveAmplitude}
+              speed={settings.animationSpeed}
+              height={34}
+              ariaLabel="Bas güçlendirme"
+              darkMode={darkMode}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 border-t border-current/[0.07] pt-3">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">{tr('Ses seviyesi normalizasyonu')}</div>
+              <div className={subTextCls}>{tr('Tüm şarkıları dengeli ses yüksekliğinde çal')}</div>
+            </div>
+            <MorphingSwitch
+              checked={settings.audioNormalization}
+              onChange={(value) => onUpdate({ audioNormalization: value })}
+              accentColor={settings.accentColor}
+              shapeId={settings.knobShape}
+              ariaLabel="Ses seviyesi normalizasyonu"
+              darkMode={darkMode}
+            />
+          </div>
         </div>
-      </section>
+      </details>
 
-      {/* İndirme Ayarları & Depolama */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <section className={`rounded-3xl border p-5 space-y-4 ${cardCls}`}>
+      <details className={groupCls}>
+        <summary className={summaryCls}>
           <div className="flex items-center gap-2.5">
             <Download className="h-5 w-5" style={{ color: settings.accentColor }} />
-            <h2 className="font-display text-base font-semibold">{tr("İndirme Ayarları")}</h2>
+            <div>
+              <h2 className="font-display text-base font-semibold">{tr('İndirme Ayarları')}</h2>
+              <p className={subTextCls}>{tr('Kalite ve mobil veri')}</p>
+            </div>
           </div>
-
+          <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
+        </summary>
+        <div className="mt-4 space-y-4">
           <div className="space-y-2">
-            <div className="text-xs font-medium opacity-70">{tr("Ses kalitesi")}</div>
+            <div className="text-xs font-medium opacity-70">{tr('Ses kalitesi')}</div>
             <div className="grid grid-cols-3 gap-1.5">
-              {(['192kbps', '320kbps', 'lossless'] as const).map((q) => (
+              {(['192kbps', '320kbps', 'lossless'] as const).map((quality) => (
                 <button
-                  key={q}
+                  key={quality}
                   type="button"
-                  onClick={() => onUpdate({ downloadQuality: q })}
-                  className={`h-9 rounded-xl border text-xs font-medium transition-colors ${
-                    settings.downloadQuality === q
-                      ? 'border-transparent text-[#0b0e16] font-semibold'
-                      : 'border-current/15 opacity-70'
-                  }`}
-                  style={
-                    settings.downloadQuality === q
-                      ? { backgroundColor: settings.accentColor }
-                      : undefined
-                  }
+                  onClick={() => onUpdate({ downloadQuality: quality })}
+                  className={'h-9 rounded-xl border text-xs font-medium transition-colors ' + (settings.downloadQuality === quality ? 'border-transparent font-semibold text-[#0b0e16]' : 'border-current/15 opacity-70')}
+                  style={settings.downloadQuality === quality ? { backgroundColor: settings.accentColor } : undefined}
                 >
-                  {q === 'lossless' ? 'FLAC' : q}
+                  {quality === 'lossless' ? 'FLAC' : quality}
                 </button>
               ))}
             </div>
           </div>
-
-          <div className="flex items-center justify-between gap-4 pt-2 border-t border-current/[0.07]">
-            <div>
-              <div className="text-sm font-medium">{tr("Yalnızca Wi-Fi ile indir")}</div>
-              <div className="text-xs opacity-65">{tr("Mobil veriyi koru")}</div>
+          <div className="flex items-center justify-between gap-4 border-t border-current/[0.07] pt-3">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">{tr('Yalnızca Wi-Fi ile indir')}</div>
+              <div className={subTextCls}>{tr('Mobil veriyi koru')}</div>
             </div>
             <MorphingSwitch
               checked={settings.wifiOnlyDownloads}
-              onChange={(v) => onUpdate({ wifiOnlyDownloads: v })}
+              onChange={(value) => onUpdate({ wifiOnlyDownloads: value })}
               accentColor={settings.accentColor}
               shapeId={settings.knobShape}
               ariaLabel="Yalnızca Wi-Fi ile indir"
               darkMode={darkMode}
             />
           </div>
-        </section>
+        </div>
+      </details>
 
-        <section className={`rounded-3xl border p-5 space-y-4 ${cardCls}`}>
-          <div className="flex items-center gap-2.5">
-            <HardDrive className="h-5 w-5" style={{ color: settings.accentColor }} />
-            <h2 className="font-display text-base font-semibold">{tr("Depolama ve Güncellemeler")}</h2>
+      <section className={groupCls + ' space-y-4'}>
+        <div className="flex items-center gap-2.5">
+          <HardDrive className="h-5 w-5" style={{ color: settings.accentColor }} />
+          <h2 className="font-display text-base font-semibold">{tr('Depolama ve Güncellemeler')}</h2>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-sm font-medium tabular-nums">{tr('Kullanılan alan')}: {formatFileSize(storageUsedMb)}</div>
+            <div className={subTextCls}>{tr('İndirilenler ve akış önbelleği')}</div>
           </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-medium tabular-nums">
-                Kullanılan alan: {formatFileSize(storageUsedMb)}
-              </div>
-              <div className="text-xs opacity-65">{tr("İndirilenler ve akış önbelleği")}</div>
-            </div>
-            <button
-              type="button"
-              onClick={onClearCache}
-              className="rounded-full border border-current/15 px-3.5 py-2 text-xs font-medium hover:bg-white/10"
-            >
-              Önbelleği Temizle
-            </button>
+          <button
+            type="button"
+            onClick={onClearCache}
+            className="shrink-0 rounded-full border border-current/15 px-3 py-2 text-xs font-medium hover:bg-white/10"
+          >
+            {tr('Önbelleği Temizle')}
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t border-current/[0.07] pt-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {checkingUpdate ? <MorphingLoader size={28} accentColor={settings.accentColor} /> : <Info className="h-4 w-4 shrink-0 opacity-60" />}
+            <span className="truncate text-xs opacity-80" role="status" aria-live="polite">{updateMsg}</span>
           </div>
-
-          <div className="flex items-center justify-between gap-3 pt-3 border-t border-current/[0.07]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {checkingUpdate ? (
-                <MorphingLoader size={30} accentColor={settings.accentColor} />
-              ) : (
-                <Info className="h-4 w-4 opacity-60 shrink-0" />
-              )}
-              <span className="truncate text-xs opacity-80">{updateMsg}</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleUpdateCheck}
-              disabled={checkingUpdate}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-current/15 px-3 text-xs font-medium hover:bg-white/10"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
-              <span>{tr("Denetle")}</span>
-            </button>
-          </div>
-
-          {updateRelease?.hasUpdate && (
-            <div className="flex flex-wrap items-center gap-2">
-              {updateRelease.platformDownloadUrl && (
-                <button
-                  type="button"
-                  onClick={() => void openReleaseLink(updateRelease.platformDownloadUrl!)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
-                  style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>{updateRelease.platformDownloadLabel || 'Güncellemeyi indir'}</span>
-                </button>
-              )}
+          <button
+            type="button"
+            onClick={handleUpdateCheck}
+            disabled={checkingUpdate}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-current/15 px-3 text-xs font-medium hover:bg-white/10 disabled:opacity-50"
+          >
+            <RefreshCw className={'h-3.5 w-3.5 ' + (checkingUpdate ? 'animate-spin' : '')} />
+            <span>{tr('Denetle')}</span>
+          </button>
+        </div>
+        {updateRelease?.hasUpdate && (
+          <div className="flex flex-wrap items-center gap-2">
+            {updateRelease.platformDownloadUrl && (
               <button
                 type="button"
-                onClick={() => void openReleaseLink(updateRelease.releaseUrl)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-current/15 px-3.5 text-xs font-medium hover:bg-white/10"
+                onClick={() => void openReleaseLink(updateRelease.platformDownloadUrl!)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
+                style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}
               >
-                <Info className="h-3.5 w-3.5" />
-                <span>{tr("Sürüm notları")}</span>
+                <Download className="h-3.5 w-3.5" />
+                <span>{updateRelease.platformDownloadLabel || 'Güncellemeyi indir'}</span>
               </button>
-            </div>
-          )}
-        </section>
-      </div>
+            )}
+            <button
+              type="button"
+              onClick={() => void openReleaseLink(updateRelease.releaseUrl)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-current/15 px-3.5 text-xs font-medium hover:bg-white/10"
+            >
+              <Info className="h-3.5 w-3.5" />
+              <span>{tr('Sürüm notları')}</span>
+            </button>
+          </div>
+        )}
+      </section>
     </div>
   );
 };

@@ -85,3 +85,151 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ZUNO motion system: quick tactile feedback, restrained page transitions and reduced-motion support. */
+button:not(:disabled) {
+  -webkit-tap-highlight-color: transparent;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+button:not(:disabled):active {
+  transform: scale(0.975);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--zuno-accent);
+  outline-offset: 3px;
+}
+
+.zuno-press {
+  transform: translateZ(0);
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 220ms ease,
+    background-color 220ms ease,
+    border-color 220ms ease,
+    opacity 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .zuno-press:hover:not(:disabled) {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  }
+}
+
+.zuno-press:active:not(:disabled) {
+  transform: scale(0.965);
+}
+
+.zuno-view-enter {
+  animation: zuno-view-enter 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: 50% 12%;
+}
+
+@keyframes zuno-view-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.995);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.zuno-card-enter {
+  animation: zuno-card-enter 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes zuno-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.zuno-stagger > * {
+  animation: zuno-card-enter 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.zuno-stagger > *:nth-child(2) { animation-delay: 35ms; }
+.zuno-stagger > *:nth-child(3) { animation-delay: 70ms; }
+.zuno-stagger > *:nth-child(4) { animation-delay: 105ms; }
+.zuno-stagger > *:nth-child(5) { animation-delay: 140ms; }
+.zuno-stagger > *:nth-child(6) { animation-delay: 175ms; }
+.zuno-stagger > *:nth-child(7) { animation-delay: 210ms; }
+.zuno-stagger > *:nth-child(8) { animation-delay: 245ms; }
+.zuno-stagger > *:nth-child(n + 9) { animation-delay: 280ms; }
+
+.zuno-player-panel-enter {
+  animation: zuno-player-panel-enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes zuno-player-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.zuno-artwork-live {
+  animation: zuno-artwork-live 4.2s ease-in-out infinite;
+}
+
+@keyframes zuno-artwork-live {
+  0%, 100% { filter: saturate(1) brightness(1); }
+  50% { filter: saturate(1.08) brightness(1.035); }
+}
+
+.zuno-lyric-line {
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+
+.zuno-lyric-line:active {
+  transform: scale(0.985);
+}
+
+.zuno-lyric-line:focus-visible {
+  outline: 1px solid var(--zuno-accent);
+  outline-offset: 2px;
+}
+
+details[open] > :not(summary) {
+  animation: zuno-details-reveal 220ms ease both;
+}
+
+@keyframes zuno-details-reveal {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zuno-view-enter,
+  .zuno-card-enter,
+  .zuno-stagger > *,
+  .zuno-player-panel-enter,
+  .zuno-artwork-live {
+    animation: none !important;
+  }
+
+  button:not(:disabled),
+  .zuno-press,
+  .zuno-lyric-line {
+    transition: none !important;
+  }
+}

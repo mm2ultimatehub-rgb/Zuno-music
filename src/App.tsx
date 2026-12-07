@@ -113,8 +113,14 @@ function loadInitialState(): PersistedState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const savedSettings: Partial<ZunoSettings> = parsed.settings || {};
       return {
-        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+        settings: {
+          ...DEFAULT_SETTINGS,
+          ...savedSettings,
+          knobShape: savedSettings.knobShape === 'sun' ? 'sun' : 'sq',
+          tabStyle: savedSettings.tabStyle === 'line' ? 'line' : 'pill',
+        },
         favorites: Array.isArray(parsed.favorites)
           ? parsed.favorites.filter((id) => !/^tr-\d+$/.test(id))
           : [],
@@ -1170,7 +1176,10 @@ export default function App() {
 
   const handlePlayTrack = useCallback(
     (track: Track, contextIds?: string[]) => {
-      if (track.provider === 'youtube-music' && track.providerTrackId) {
+      // A completed Android download is already stored in Media3's shared cache.
+      // Route it through the native cache-backed player before attempting online resolution.
+      const canPlayOfflineNative = track.offlineCached && isAndroidNativePlayback();
+      if (track.provider === 'youtube-music' && track.providerTrackId && !canPlayOfflineNative) {
         void startYouTubeMusicTrack(track, contextIds);
         return;
       }
@@ -2050,6 +2059,7 @@ export default function App() {
 
           {/* Main Scrollable View */}
           <main className="flex-1 px-4 pt-5 pb-44 sm:px-6 lg:pb-10">
+            <div key={settingsOpen ? 'settings' : activeTab} className="zuno-view-enter">
             {settingsOpen ? (
               <SettingsView
                 settings={settings}
@@ -2117,6 +2127,7 @@ export default function App() {
                 remoteLoading={youtubeMusicLoading}
                 remoteError={youtubeMusicError}
                 favoriteIds={favorites}
+                recentTrackIds={recentIds}
                 query={searchQuery}
                 onQueryChange={(query) => {
                   setSearchQuery(query);
@@ -2293,11 +2304,12 @@ export default function App() {
                   setDownloads((previous) => previous.filter((download) => download.id !== dlId));
                   showToast('İndirme kaydı kaldırıldı');
                 }}
-                onPlayTrack={(tr) => handlePlayTrack(tr)}
+                onPlayTrack={(track, contextIds) => handlePlayTrack(track, contextIds)}
                 accentColor={settings.accentColor}
                 darkMode={darkMode}
               />
             )}
+            </div>
           </main>
         </div>
 
