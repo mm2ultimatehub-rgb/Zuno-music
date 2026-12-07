@@ -110,9 +110,9 @@ object ZunoYoutubeResolver {
                         if (!response.isSuccessful) return@use null
                         val html = response.body?.string().orEmpty()
                         val patterns = listOf(
-                            Regex(""""VISITOR_DATA"\\s*:\\s*"([^"]+)""""),
+                            Regex(""""VISITOR_DATA"\s*:\s*"([^"]+)""""),
                             Regex("""\\"VISITOR_DATA\\":\\"([^\\"]+)"""),
-                            Regex(""""visitorData"\\s*:\\s*"([^"]+)""""),
+                            Regex(""""visitorData"\s*:\s*"([^"]+)""""),
                         )
                         patterns.firstNotNullOfOrNull { pattern ->
                             pattern.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.length >= 20 }
