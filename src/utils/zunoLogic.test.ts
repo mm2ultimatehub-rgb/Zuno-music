@@ -102,6 +102,7 @@ test('filterTracksByQueryAndCategory filters by search query and category', () =
   assert.equal(filterTracksByQueryAndCategory(SAMPLE_TRACKS, '', 'songs').length, 1);
   assert.equal(filterTracksByQueryAndCategory(SAMPLE_TRACKS, 'mavi', 'all')[0].id, 't2');
   assert.equal(filterTracksByQueryAndCategory(SAMPLE_TRACKS, 'mavi', 'songs').length, 0);
+  assert.equal(filterTracksByQueryAndCategory(SAMPLE_TRACKS, 'mavi', 'videos')[0].id, 't2');
 });
 
 test('sortTracks sorts by title and duration without mutating input', () => {
