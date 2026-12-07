@@ -3,7 +3,6 @@ import { t, useTranslation } from '../utils/i18n';
 import type { AppLanguage, FluidShapeId, TabIndicatorStyle, ThemeMode, ZunoSettings } from '../types/music';
 import {
   ArrowLeft,
-  Check,
   ChevronDown,
   Download,
   HardDrive,
