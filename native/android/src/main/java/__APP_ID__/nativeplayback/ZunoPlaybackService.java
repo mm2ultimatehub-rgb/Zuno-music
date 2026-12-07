@@ -47,6 +47,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
     private String playerHeadersKey;
     private final Set<String> attemptedStreamRecoveries = new LinkedHashSet<>();
     private boolean streamRecoveryInProgress;
+    private long streamRecoveryGeneration = 0L;
     private String lastObservedMediaId = "";
 
     @Override
@@ -154,18 +155,21 @@ public final class ZunoPlaybackService extends MediaSessionService {
             attemptedStreamRecoveries.remove(oldest);
         }
 
-        final int itemIndex = player.getCurrentMediaItemIndex();
-        if (itemIndex < 0 || itemIndex >= player.getMediaItemCount()) return;
+        if (player.getCurrentMediaItemIndex() < 0) return;
         final long resumePositionMs = Math.max(0L, player.getCurrentPosition());
         final boolean shouldResume = player.getPlayWhenReady();
+        final long recoveryGeneration = ++streamRecoveryGeneration;
         streamRecoveryInProgress = true;
 
         Log.w("ZunoPlaybackService", "Refreshing a failed YouTube stream for " + mediaId
             + " after " + errorCode);
 
         ZunoYoutubeResolver.resolve(this, videoId, (payload, resolveError) -> {
+            if (recoveryGeneration != streamRecoveryGeneration) return;
             streamRecoveryInProgress = false;
-            if (player == null || itemIndex >= player.getMediaItemCount()) return;
+            if (player == null) return;
+            int currentIndex = player.getCurrentMediaItemIndex();
+            if (currentIndex < 0 || currentIndex >= player.getMediaItemCount()) return;
             MediaItem current = player.getCurrentMediaItem();
             if (current == null || !mediaId.equals(current.mediaId)) return;
 
@@ -186,11 +190,11 @@ public final class ZunoPlaybackService extends MediaSessionService {
                 .setMediaId(mediaId)
                 .setUri(Uri.parse(refreshedUrl))
                 .setCustomCacheKey(mediaId + "-refresh-" + System.currentTimeMillis())
-                .setMediaMetadata(failedItem.mediaMetadata)
+                .setMediaMetadata(current.mediaMetadata)
                 .build();
 
-            player.replaceMediaItem(itemIndex, refreshedItem);
-            player.seekTo(itemIndex, resumePositionMs);
+            player.replaceMediaItem(currentIndex, refreshedItem);
+            player.seekTo(currentIndex, resumePositionMs);
             player.prepare();
             if (shouldResume && player.getPlayWhenReady()) {
                 player.play();
@@ -299,6 +303,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
                 String action = intent.getAction();
                 if (ACTION_PLAY.equals(action)) {
                     attemptedStreamRecoveries.clear();
+                    streamRecoveryGeneration++;
                     streamRecoveryInProgress = false;
                     String url = intent.getStringExtra("url");
                     if (isAllowedMediaUri(url)) {
@@ -340,6 +345,7 @@ public final class ZunoPlaybackService extends MediaSessionService {
                     if (player != null) player.play();
                 } else if (ACTION_STOP.equals(action)) {
                     attemptedStreamRecoveries.clear();
+                    streamRecoveryGeneration++;
                     streamRecoveryInProgress = false;
                     if (player != null) {
                         player.stop();
