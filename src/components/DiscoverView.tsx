@@ -99,9 +99,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     { id: 'podcasts', label: tr('Podcastler') },
   ];
   const qLower = query.trim().toLocaleLowerCase('tr-TR');
-  const playableTracks = tracks.filter((track) => Boolean(
+  const playableTracks = useMemo(() => tracks.filter((track) => Boolean(
     track.audioUrl || track.audioObjectUrl || track.provider === 'youtube-music'
-  ));
+  )), [tracks]);
   const recommendations = useMemo(() => {
     const trackById = new Map(playableTracks.map((track) => [track.id, track]));
     const favoriteSet = new Set(favoriteIds);
@@ -203,7 +203,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   );
 
   const showTracksSection =
-    Boolean(qLower) && (category === 'all' || category === 'songs' || category === 'podcasts');
+    Boolean(qLower) && (category === 'all' || category === 'songs' || category === 'videos' || category === 'podcasts');
 
   const rowCls = darkMode
     ? 'hover:bg-white/[0.04] border-white/[0.06]'
@@ -463,7 +463,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {showTracksSection && (
         <section className="space-y-2">
           <h2 className="font-display text-base font-semibold tracking-tight opacity-90">
-            {category === 'podcasts' ? 'Podcastler' : 'Parçalar'}
+            {category === 'podcasts' ? tr('Podcastler') : category === 'videos' ? tr('Videolar') : tr('Parçalar')}
           </h2>
           {filteredTracks.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-current/15 py-10 text-center text-sm opacity-60">
