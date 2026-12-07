@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from '../utils/i18n';
 import { ArtworkImage } from './ArtworkImage';
-import { Clock, Play, Search, Trash2, X } from 'lucide-react';
+import { Clock, Compass, Music2, Play, Search, Sparkles, Sun, Trash2, X } from 'lucide-react';
 import type {
   Album,
   Artist,
@@ -76,6 +76,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   darkMode,
 }) => {
   const tr = useTranslation();
+  const [exploreMode, setExploreMode] = useState<'discover' | 'recommended'>('discover');
+  const genres = [
+    { label: 'Fransız hip hop', search: 'French hip hop', accent: '#E77B4E' },
+    { label: 'Country ve Amerikan müzikleri', search: 'Country and American music', accent: '#5795F0' },
+    { label: 'Desi hip hop', search: 'Desi hip hop', accent: '#E77B4E' },
+    { label: 'Latin', search: 'Latin music', accent: '#E9C85C' },
+    { label: '2000s', search: '2000s hits', accent: '#83DCA8' },
+    { label: 'Rock', search: 'Rock music', accent: '#DB8A68' },
+    { label: 'Hristiyan müzikleri', search: 'Christian music', accent: '#8DCECF' },
+    { label: 'Alman hip hop', search: 'German hip hop', accent: '#D9C978' },
+  ];
   const categories: { id: SearchCategory; label: string }[] = [
     { id: 'all', label: tr('Tümü') },
     { id: 'songs', label: tr('Şarkılar') },
@@ -110,7 +121,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   );
 
   const showTracksSection =
-    category === 'all' || category === 'songs' || category === 'podcasts';
+    Boolean(qLower) && (category === 'all' || category === 'songs' || category === 'podcasts');
 
   const rowCls = darkMode
     ? 'hover:bg-white/[0.04] border-white/[0.06]'
@@ -165,6 +176,31 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       </form>
 
+      <div className="grid grid-cols-2 border-b border-current/10">
+        <button
+          type="button"
+          onClick={() => setExploreMode('discover')}
+          aria-pressed={exploreMode === 'discover'}
+          className={'relative flex flex-col items-center gap-1.5 py-3 text-sm font-semibold transition-colors ' + (exploreMode === 'discover' ? 'opacity-100' : 'opacity-55 hover:opacity-85')}
+          style={exploreMode === 'discover' ? { color: accentColor } : undefined}
+        >
+          <Compass className="h-5 w-5" />
+          <span>{tr('Keşfet')}</span>
+          {exploreMode === 'discover' && <span className="absolute -bottom-px h-[3px] w-20 rounded-full" style={{ backgroundColor: accentColor }} />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setExploreMode('recommended')}
+          aria-pressed={exploreMode === 'recommended'}
+          className={'relative flex flex-col items-center gap-1.5 py-3 text-sm font-semibold transition-colors ' + (exploreMode === 'recommended' ? 'opacity-100' : 'opacity-55 hover:opacity-85')}
+          style={exploreMode === 'recommended' ? { color: accentColor } : undefined}
+        >
+          <Sparkles className="h-5 w-5" />
+          <span>{tr('Önerilenler')}</span>
+          {exploreMode === 'recommended' && <span className="absolute -bottom-px h-[3px] w-20 rounded-full" style={{ backgroundColor: accentColor }} />}
+        </button>
+      </div>
+
       {(remoteLoading || remoteError) && (
         <div
           role={remoteError ? 'alert' : 'status'}
@@ -173,6 +209,104 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         >
           {remoteLoading ? tr('YouTube Music kataloğu aranıyor…') : `${tr('Çevrimiçi müzik kaynağı:')} ${remoteError}`}
         </div>
+      )}
+
+      {!query.trim() && exploreMode === 'discover' && (
+        <section className="space-y-4 pt-1">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] opacity-45">{tr('Keşfet')}</p>
+              <h2 className="font-display text-xl font-bold tracking-tight">{tr('Ruh Hali & Türler')}</h2>
+            </div>
+            <Sun className="mb-1 h-5 w-5 opacity-45" style={{ color: accentColor }} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {genres.map((genre, index) => {
+              const artworkTrack = playableTracks.length ? playableTracks[index % playableTracks.length] : null;
+              const artworkAlbum = !artworkTrack && albums.length ? albums[index % albums.length] : null;
+              const artworkArtist = !artworkTrack && !artworkAlbum && artists.length ? artists[index % artists.length] : null;
+              const artworkUrl = artworkTrack?.coverUrl || artworkAlbum?.coverUrl || artworkArtist?.coverUrl;
+              return (
+                <button
+                  key={genre.label}
+                  type="button"
+                  onClick={() => {
+                    setExploreMode('discover');
+                    onQueryChange(genre.search);
+                    onSubmitSearch(genre.search);
+                  }}
+                  className="group relative h-[148px] overflow-hidden rounded-[23px] border p-3.5 text-left transition-transform duration-200 active:scale-[0.98]"
+                  style={{
+                    borderColor: genre.accent,
+                    background: darkMode
+                      ? 'linear-gradient(145deg, rgba(22,39,42,0.98), rgba(9,19,21,0.98))'
+                      : 'linear-gradient(145deg, #ffffff, #edf4f3)',
+                  }}
+                >
+                  <div className="relative z-10 max-w-[66%]">
+                    <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.14em] opacity-45">{tr('Müzik türünü keşfet')}</p>
+                    <h3 className="line-clamp-3 text-[15px] font-semibold leading-snug">{tr(genre.label)}</h3>
+                  </div>
+                  <div
+                    className="absolute bottom-3 right-3 h-[76px] w-[76px] overflow-hidden rounded-[17px] border-2 p-[3px] shadow-lg transition-transform duration-200 group-hover:-translate-y-1 group-hover:rotate-2"
+                    style={{ borderColor: genre.accent, backgroundColor: darkMode ? '#101c1d' : '#ffffff' }}
+                  >
+                    {artworkUrl ? (
+                      <ArtworkImage
+                        src={artworkUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full rounded-[12px] object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center rounded-[12px]" style={{ backgroundColor: genre.accent + '22', color: genre.accent }}>
+                        <Music2 className="h-7 w-7" />
+                      </div>
+                    )}
+                  </div>
+                  <span className="absolute bottom-4 left-4 h-1.5 w-1.5 rounded-full" style={{ backgroundColor: genre.accent }} />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {!query.trim() && exploreMode === 'recommended' && (
+        <section className="space-y-3 pt-1">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] opacity-45">{tr('ZUNO')}</p>
+            <h2 className="font-display text-xl font-bold tracking-tight">{tr('Senin için seçtik')}</h2>
+          </div>
+          {playableTracks.length > 0 ? (
+            <div className="grid grid-cols-1 gap-2">
+              {playableTracks.slice(0, 10).map((track) => (
+                <button
+                  key={track.id}
+                  type="button"
+                  onClick={() => onPlayTrack(track, playableTracks.map((item) => item.id))}
+                  className={'flex items-center gap-3 rounded-2xl border p-2.5 text-left transition-colors ' + (darkMode ? 'border-white/[0.07] bg-white/[0.035] hover:bg-white/[0.07]' : 'border-slate-200 bg-white hover:bg-slate-50')}
+                >
+                  <ArtworkImage
+                    src={track.coverUrl}
+                    alt={track.title}
+                    referrerPolicy="no-referrer"
+                    className="h-14 w-14 shrink-0 rounded-xl object-cover"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{track.title}</span>
+                    <span className="mt-0.5 block truncate text-xs opacity-60">{track.artist}</span>
+                  </span>
+                  <Play className="mr-1 h-4 w-4 shrink-0" style={{ color: accentColor }} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-current/15 px-4 py-8 text-center text-sm opacity-60">
+              {tr('Öneriler katalog yüklendiğinde burada görünecek.')}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Search History */}
@@ -209,8 +343,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       )}
 
-      {/* Horizontal Category Filter Tabs (FlowingTabs) */}
-      <div className="overflow-x-auto no-scrollbar pb-1">
+      {/* Search filters appear only after a query is entered. */}
+      {query.trim() && <div className="overflow-x-auto no-scrollbar pb-1">
         <FlowingTabs
           items={categories}
           activeId={category}
@@ -222,7 +356,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           darkMode={darkMode}
           ariaLabel={tr("Arama kategorileri")}
         />
-      </div>
+      </div>}
 
       {/* Results: Tracks / Videos / Podcasts */}
       {showTracksSection && (
@@ -320,7 +454,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       )}
 
       {/* Results: Albums */}
-      {(category === 'all' || category === 'albums' || category === 'playlists') && filteredAlbums.length > 0 && (
+      {query.trim() && (category === 'all' || category === 'albums' || category === 'playlists') && filteredAlbums.length > 0 && (
         <section className="space-y-3">
           <h2 className="font-display text-base font-semibold tracking-tight opacity-90" >{category === 'playlists' ? tr('Çalma listeleri') : tr('Albüm ve listeler')}</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -352,7 +486,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       )}
 
       {/* Results: Artists */}
-      {(category === 'all' || category === 'artists') && filteredArtists.length > 0 && (
+      {query.trim() && (category === 'all' || category === 'artists') && filteredArtists.length > 0 && (
         <section className="space-y-3">
           <h2 className="font-display text-base font-semibold tracking-tight opacity-90">Sanatçılar</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -382,7 +516,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       )}
 
       {/* Results: Playlists */}
-      {(category === 'all' || category === 'playlists') && filteredPlaylists.length > 0 && (
+      {query.trim() && (category === 'all' || category === 'playlists') && filteredPlaylists.length > 0 && (
         <section className="space-y-3">
           <h2 className="font-display text-base font-semibold tracking-tight opacity-90">
             Çalma listeleri
