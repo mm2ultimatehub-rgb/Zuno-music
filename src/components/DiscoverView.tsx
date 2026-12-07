@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from '../utils/i18n';
 import { ArtworkImage } from './ArtworkImage';
-import { Clock, Compass, Music2, Play, Search, Sparkles, Sun, Trash2, X } from 'lucide-react';
+import { AudioLines, Clock, Compass, Disc3, Drum, Globe2, Guitar, Mic2, Play, Radio, Search, Sparkles, Sun, Trash2, Waves, X } from 'lucide-react';
 import type {
   Album,
   Artist,
@@ -27,6 +27,7 @@ interface DiscoverViewProps {
   remoteLoading: boolean;
   remoteError: string | null;
   favoriteIds: string[];
+  recentTrackIds: string[];
   query: string;
   onQueryChange: (q: string) => void;
   category: SearchCategory;
@@ -56,6 +57,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   remoteLoading,
   remoteError,
   favoriteIds,
+  recentTrackIds,
   query,
   onQueryChange,
   category,
@@ -78,14 +80,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const tr = useTranslation();
   const [exploreMode, setExploreMode] = useState<'discover' | 'recommended'>('discover');
   const genres = [
-    { label: 'Fransız hip hop', search: 'French hip hop', accent: '#E77B4E' },
-    { label: 'Country ve Amerikan müzikleri', search: 'Country and American music', accent: '#5795F0' },
-    { label: 'Desi hip hop', search: 'Desi hip hop', accent: '#E77B4E' },
-    { label: 'Latin', search: 'Latin music', accent: '#E9C85C' },
-    { label: '2000s', search: '2000s hits', accent: '#83DCA8' },
-    { label: 'Rock', search: 'Rock music', accent: '#DB8A68' },
-    { label: 'Hristiyan müzikleri', search: 'Christian music', accent: '#8DCECF' },
-    { label: 'Alman hip hop', search: 'German hip hop', accent: '#D9C978' },
+    { label: 'Fransız hip hop', search: 'French hip hop', accent: '#E77B4E', icon: AudioLines },
+    { label: 'Country ve Amerikan müzikleri', search: 'Country and American music', accent: '#5795F0', icon: Guitar },
+    { label: 'Desi hip hop', search: 'Desi hip hop', accent: '#E77B4E', icon: Disc3 },
+    { label: 'Latin', search: 'Latin music', accent: '#E9C85C', icon: Drum },
+    { label: '2000s', search: '2000s hits', accent: '#83DCA8', icon: Radio },
+    { label: 'Rock', search: 'Rock music', accent: '#DB8A68', icon: Guitar },
+    { label: 'Hristiyan müzikleri', search: 'Christian music', accent: '#8DCECF', icon: Waves },
+    { label: 'Alman hip hop', search: 'German hip hop', accent: '#D9C978', icon: Globe2 },
   ];
   const categories: { id: SearchCategory; label: string }[] = [
     { id: 'all', label: tr('Tümü') },
@@ -100,6 +102,67 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const playableTracks = tracks.filter((track) => Boolean(
     track.audioUrl || track.audioObjectUrl || track.provider === 'youtube-music'
   ));
+  const recommendations = useMemo(() => {
+    const trackById = new Map(playableTracks.map((track) => [track.id, track]));
+    const favoriteSet = new Set(favoriteIds);
+    const recentSet = new Set(recentTrackIds);
+    const artistWeights = new Map<string, number>();
+    const albumWeights = new Map<string, number>();
+
+    favoriteIds.forEach((id) => {
+      const track = trackById.get(id);
+      if (!track) return;
+      artistWeights.set(track.artist, (artistWeights.get(track.artist) || 0) + 4);
+      if (track.albumId) albumWeights.set(track.albumId, (albumWeights.get(track.albumId) || 0) + 2);
+    });
+    recentTrackIds.slice(0, 12).forEach((id, index) => {
+      const track = trackById.get(id);
+      if (!track) return;
+      const weight = Math.max(1, 3 - index * 0.15);
+      artistWeights.set(track.artist, (artistWeights.get(track.artist) || 0) + weight);
+      if (track.albumId) albumWeights.set(track.albumId, (albumWeights.get(track.albumId) || 0) + weight * 0.65);
+    });
+
+    const hasListeningContext = artistWeights.size > 0 || albumWeights.size > 0;
+    const ranked = playableTracks
+      .filter((track) => !favoriteSet.has(track.id) && !recentSet.has(track.id))
+      .map((track, index) => {
+        const artistScore = artistWeights.get(track.artist) || 0;
+        const albumScore = track.albumId ? albumWeights.get(track.albumId) || 0 : 0;
+        return {
+          track,
+          index,
+          score: artistScore * 1.5 + albumScore,
+          reason: artistScore > 0
+            ? 'Favori sanatçılarından'
+            : albumScore > 0
+              ? 'Sevdiğin albüme yakın'
+              : hasListeningContext
+                ? 'Yeni bir keşif'
+                : 'ZUNO seçkisi',
+        };
+      })
+      .sort((a, b) => b.score - a.score || a.index - b.index);
+
+    const selected: typeof ranked = [];
+    const usedArtists = new Set<string>();
+    while (ranked.length && selected.length < 10) {
+      const nextIndex = ranked.findIndex((item) => !usedArtists.has(item.track.artist));
+      const chosen = ranked.splice(nextIndex >= 0 ? nextIndex : 0, 1)[0];
+      selected.push(chosen);
+      usedArtists.add(chosen.track.artist);
+    }
+
+    return selected.length
+      ? selected
+      : playableTracks.slice(0, 10).map((track, index) => ({
+          track,
+          index,
+          score: 0,
+          reason: hasListeningContext ? 'Dinlemeye devam et' : 'ZUNO seçkisi',
+        }));
+  }, [playableTracks, favoriteIds, recentTrackIds]);
+
   const filteredTracks = filterTracksByQueryAndCategory(playableTracks, query, category);
   const filteredAlbums = albums.filter(
     (a) =>
@@ -222,10 +285,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-3">
             {genres.map((genre, index) => {
-              const artworkTrack = playableTracks.length ? playableTracks[index % playableTracks.length] : null;
-              const artworkAlbum = !artworkTrack && albums.length ? albums[index % albums.length] : null;
-              const artworkArtist = !artworkTrack && !artworkAlbum && artists.length ? artists[index % artists.length] : null;
-              const artworkUrl = artworkTrack?.coverUrl || artworkAlbum?.coverUrl || artworkArtist?.coverUrl;
+              const GenreIcon = genre.icon;
               return (
                 <button
                   key={genre.label}
@@ -235,7 +295,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     onQueryChange(genre.search);
                     onSubmitSearch(genre.search);
                   }}
-                  className="group relative h-[148px] overflow-hidden rounded-[23px] border p-3.5 text-left transition-transform duration-200 active:scale-[0.98]"
+                  className="zuno-press group relative h-[148px] overflow-hidden rounded-[23px] border p-3.5 text-left transition-all duration-300"
                   style={{
                     borderColor: genre.accent,
                     background: darkMode
@@ -248,21 +308,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     <h3 className="line-clamp-3 text-[15px] font-semibold leading-snug">{tr(genre.label)}</h3>
                   </div>
                   <div
-                    className="absolute bottom-3 right-3 h-[76px] w-[76px] overflow-hidden rounded-[17px] border-2 p-[3px] shadow-lg transition-transform duration-200 group-hover:-translate-y-1 group-hover:rotate-2"
-                    style={{ borderColor: genre.accent, backgroundColor: darkMode ? '#101c1d' : '#ffffff' }}
+                    aria-hidden="true"
+                    className="absolute bottom-3 right-3 flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-[17px] border-2 p-2 shadow-lg transition-transform duration-300 group-hover:-translate-y-1 group-hover:rotate-2"
+                    style={{
+                      borderColor: genre.accent,
+                      background: 'linear-gradient(145deg, ' + genre.accent + '35, ' + (darkMode ? '#101c1d' : '#ffffff') + ')',
+                      color: genre.accent,
+                    }}
                   >
-                    {artworkUrl ? (
-                      <ArtworkImage
-                        src={artworkUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full rounded-[12px] object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center rounded-[12px]" style={{ backgroundColor: genre.accent + '22', color: genre.accent }}>
-                        <Music2 className="h-7 w-7" />
-                      </div>
-                    )}
+                    <span className="absolute -right-4 -top-4 h-14 w-14 rounded-full border opacity-35" style={{ borderColor: genre.accent }} />
+                    <span className="absolute -bottom-5 -left-4 h-16 w-16 rounded-full border opacity-25" style={{ borderColor: genre.accent }} />
+                    <GenreIcon className="relative z-10 h-8 w-8 drop-shadow-sm" strokeWidth={1.8} />
                   </div>
                   <span className="absolute bottom-4 left-4 h-1.5 w-1.5 rounded-full" style={{ backgroundColor: genre.accent }} />
                 </button>
@@ -278,29 +334,55 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <p className="text-[10px] font-semibold uppercase tracking-[0.18em] opacity-45">{tr('ZUNO')}</p>
             <h2 className="font-display text-xl font-bold tracking-tight">{tr('Senin için seçtik')}</h2>
           </div>
-          {playableTracks.length > 0 ? (
-            <div className="grid grid-cols-1 gap-2">
-              {playableTracks.slice(0, 10).map((track) => (
-                <button
-                  key={track.id}
-                  type="button"
-                  onClick={() => onPlayTrack(track, playableTracks.map((item) => item.id))}
-                  className={'flex items-center gap-3 rounded-2xl border p-2.5 text-left transition-colors ' + (darkMode ? 'border-white/[0.07] bg-white/[0.035] hover:bg-white/[0.07]' : 'border-slate-200 bg-white hover:bg-slate-50')}
-                >
-                  <ArtworkImage
-                    src={track.coverUrl}
-                    alt={track.title}
-                    referrerPolicy="no-referrer"
-                    className="h-14 w-14 shrink-0 rounded-xl object-cover"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">{track.title}</span>
-                    <span className="mt-0.5 block truncate text-xs opacity-60">{track.artist}</span>
-                  </span>
-                  <Play className="mr-1 h-4 w-4 shrink-0" style={{ color: accentColor }} />
-                </button>
-              ))}
-            </div>
+          {recommendations.length > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onPlayTrack(recommendations[0].track, recommendations.map((item) => item.track.id))}
+                className="zuno-press relative flex w-full items-center gap-3 overflow-hidden rounded-3xl border p-4 text-left"
+                style={{
+                  borderColor: accentColor + '55',
+                  background: darkMode
+                    ? 'linear-gradient(125deg, ' + accentColor + '26, rgba(16,29,32,.96) 65%)'
+                    : 'linear-gradient(125deg, ' + accentColor + '18, #ffffff 70%)',
+                }}
+              >
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ backgroundColor: accentColor, color: '#071012' }}>
+                  <Sparkles className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[10px] font-semibold uppercase tracking-[0.16em] opacity-55">{tr('Sana özel karışım')}</span>
+                  <span className="mt-0.5 block truncate text-sm font-bold">{tr('Dinleme zevkine göre hazırlandı')}</span>
+                  <span className="mt-0.5 block text-xs opacity-60">{recommendations.length} {tr('parça')}</span>
+                </span>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: accentColor, color: '#071012' }}>
+                  <Play className="ml-0.5 h-4 w-4 fill-current" />
+                </span>
+              </button>
+              <div className="zuno-stagger grid grid-cols-1 gap-2">
+                {recommendations.map(({ track, reason }) => (
+                  <button
+                    key={track.id}
+                    type="button"
+                    onClick={() => onPlayTrack(track, recommendations.map((item) => item.track.id))}
+                    className={'zuno-press flex items-center gap-3 rounded-2xl border p-2.5 text-left transition-colors ' + (darkMode ? 'border-white/[0.07] bg-white/[0.035] hover:bg-white/[0.07]' : 'border-slate-200 bg-white hover:bg-slate-50')}
+                  >
+                    <ArtworkImage
+                      src={track.coverUrl}
+                      alt={track.title}
+                      referrerPolicy="no-referrer"
+                      className="h-14 w-14 shrink-0 rounded-xl object-cover transition-transform duration-300"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">{track.title}</span>
+                      <span className="mt-0.5 block truncate text-xs opacity-60">{track.artist}</span>
+                      <span className="mt-1 block truncate text-[10px] font-medium" style={{ color: accentColor }}>{tr(reason)}</span>
+                    </span>
+                    <Play className="mr-1 h-4 w-4 shrink-0" style={{ color: accentColor }} />
+                  </button>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="rounded-2xl border border-dashed border-current/15 px-4 py-8 text-center text-sm opacity-60">
               {tr('Öneriler katalog yüklendiğinde burada görünecek.')}
