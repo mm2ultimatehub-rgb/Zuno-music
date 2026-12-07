@@ -435,7 +435,7 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
       role="dialog"
       aria-modal="true"
       aria-label={tr("Tam Ekran Müzik Oynatıcı")}
-      className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-[#07090e] text-white"
+      className="zuno-fullscreen-player fixed inset-0 z-50 flex flex-col overflow-y-auto bg-[#07090e] text-white"
     >
       {/* Dynamic blurred album atmosphere */}
       <div
