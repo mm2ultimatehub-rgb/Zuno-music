@@ -8,7 +8,9 @@ import {
   HardDrive,
   Info,
   Palette,
+  Play,
   RefreshCw,
+  Sparkles,
   Sliders,
   Volume2,
 } from 'lucide-react';
@@ -222,6 +224,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
+        <div
+          className="rounded-2xl border p-3.5 transition-colors duration-300"
+          style={{ borderColor: settings.accentColor + '55', background: darkMode ? 'linear-gradient(135deg, ' + settings.accentColor + '18, rgba(255,255,255,.02))' : 'linear-gradient(135deg, ' + settings.accentColor + '12, #ffffff)' }}
+        >
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] opacity-55">{tr('Canlı önizleme')}</span>
+            <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}>{tr(settings.theme === 'light' ? 'Açık tema' : 'Koyu tema')}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}>
+              <Play className="ml-0.5 h-5 w-5 fill-current" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-bold">ZUNO · Music Space</div>
+              <div className="mt-0.5 truncate text-xs opacity-60">{tr('Kendi görünümün, kendi ritmin')}</div>
+              <div className="mt-2 h-1 overflow-hidden rounded-full bg-current/10">
+                <div className="h-full w-[62%] rounded-full transition-all duration-500" style={{ backgroundColor: settings.accentColor }} />
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div className="flex items-center justify-between gap-4 border-t border-current/[0.07] pt-3">
           <div className="min-w-0">
             <div className="text-sm font-medium">{tr('Dinamik oynatıcı renkleri')}</div>
@@ -237,6 +261,55 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           />
         </div>
       </section>
+
+      <details className={groupCls}>
+        <summary className={summaryCls}>
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="h-5 w-5" style={{ color: settings.accentColor }} />
+            <div>
+              <h2 className="font-display text-base font-semibold">{tr('Animasyonlar')}</h2>
+              <p className={subTextCls}>{tr('Hareketin hızını ve dalga etkisini ayarla')}</p>
+            </div>
+          </div>
+          <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
+        </summary>
+        <div className="mt-4 space-y-5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <span className="opacity-75">{tr('Animasyon hızı')}</span>
+              <span className="tabular-nums font-mono-num">{settings.animationSpeed.toFixed(1)}x</span>
+            </div>
+            <LiquidSlider
+              value={Math.max(0, Math.min(1, (settings.animationSpeed - 0.5) / 1.5))}
+              onChange={(value) => onUpdate({ animationSpeed: 0.5 + value * 1.5 })}
+              accentColor={settings.accentColor}
+              shapeId={settings.knobShape}
+              waveAmp={settings.waveAmplitude}
+              speed={settings.animationSpeed}
+              height={34}
+              ariaLabel="Animasyon hızı"
+              darkMode={darkMode}
+            />
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <span className="opacity-75">{tr('Dalga yoğunluğu')}</span>
+              <span className="tabular-nums font-mono-num">{Math.round(settings.waveAmplitude * 50)}%</span>
+            </div>
+            <LiquidSlider
+              value={Math.max(0, Math.min(1, settings.waveAmplitude / 2))}
+              onChange={(value) => onUpdate({ waveAmplitude: value * 2 })}
+              accentColor={settings.accentColor}
+              shapeId={settings.knobShape}
+              waveAmp={settings.waveAmplitude}
+              speed={settings.animationSpeed}
+              height={34}
+              ariaLabel="Dalga yoğunluğu"
+              darkMode={darkMode}
+            />
+          </div>
+        </div>
+      </details>
 
       <details className={groupCls}>
         <summary className={summaryCls}>
