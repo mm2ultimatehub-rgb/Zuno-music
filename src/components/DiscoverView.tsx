@@ -275,7 +275,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       )}
 
       {!query.trim() && exploreMode === 'discover' && (
-        <section className="space-y-4 pt-1">
+        <section className="space-y-4 pt-1 zuno-player-panel-enter">
           <div className="flex items-end justify-between gap-3">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] opacity-45">{tr('Keşfet')}</p>
@@ -283,7 +283,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </div>
             <Sun className="mb-1 h-5 w-5 opacity-45" style={{ color: accentColor }} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="zuno-stagger grid grid-cols-2 gap-3">
             {genres.map((genre, index) => {
               const GenreIcon = genre.icon;
               return (
@@ -329,7 +329,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       )}
 
       {!query.trim() && exploreMode === 'recommended' && (
-        <section className="space-y-3 pt-1">
+        <section className="space-y-3 pt-1 zuno-player-panel-enter">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.18em] opacity-45">{tr('ZUNO')}</p>
             <h2 className="font-display text-xl font-bold tracking-tight">{tr('Senin için seçtik')}</h2>
