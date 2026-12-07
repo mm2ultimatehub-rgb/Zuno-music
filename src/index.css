@@ -233,3 +233,214 @@ details[open] > :not(summary) {
     transition: none !important;
   }
 }
+
+
+/* ZUNO signature visual layer — dark liquid glass, soft depth and restrained motion. */
+.dark body {
+  background:
+    radial-gradient(ellipse at 12% -8%, color-mix(in srgb, var(--zuno-accent) 15%, transparent), transparent 38rem),
+    radial-gradient(ellipse at 100% 24%, rgba(42, 78, 112, 0.12), transparent 34rem),
+    var(--zuno-bg);
+}
+
+.dark .zuno-home-hero {
+  isolation: isolate;
+  background:
+    linear-gradient(125deg, rgba(255,255,255,0.075), rgba(255,255,255,0.018) 42%, rgba(255,255,255,0.035)),
+    linear-gradient(145deg, color-mix(in srgb, var(--zuno-accent) 12%, #11151e), #0b1018 68%, #11151e);
+  border-color: rgba(255,255,255,0.105);
+  box-shadow:
+    0 22px 70px rgba(0,0,0,0.22),
+    inset 0 1px 0 rgba(255,255,255,0.09),
+    inset 0 -1px 0 rgba(255,255,255,0.025);
+}
+
+html:not(.dark) .zuno-home-hero {
+  isolation: isolate;
+  color: #111827;
+  background:
+    linear-gradient(125deg, rgba(255,255,255,0.96), rgba(246,248,252,0.9)),
+    linear-gradient(145deg, color-mix(in srgb, var(--zuno-accent) 7%, #ffffff), #f2f5fa);
+  border-color: rgba(15,23,42,0.09);
+  box-shadow: 0 18px 48px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.95);
+}
+
+.zuno-home-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(115deg, rgba(255,255,255,0.075), transparent 28%, transparent 72%, rgba(255,255,255,0.035));
+  opacity: 0.7;
+  mask-image: linear-gradient(#000, transparent 78%);
+}
+
+.zuno-home-hero-glow {
+  width: 19rem;
+  height: 19rem;
+  opacity: 0.2;
+  filter: blur(64px);
+  animation: zuno-ambient-drift 12s ease-in-out infinite alternate;
+}
+
+.zuno-featured-track {
+  background: linear-gradient(135deg, rgba(255,255,255,0.92), rgba(248,250,253,0.78));
+  border-color: rgba(15,23,42,0.1);
+  box-shadow: 0 14px 34px rgba(15,23,42,0.1), inset 0 1px 0 rgba(255,255,255,0.95);
+  transition: transform 260ms cubic-bezier(0.2,0.8,0.2,1), border-color 260ms ease, box-shadow 260ms ease;
+}
+
+.dark .zuno-featured-track {
+  background: linear-gradient(135deg, rgba(255,255,255,0.105), rgba(255,255,255,0.035));
+  border-color: rgba(255,255,255,0.15);
+  box-shadow: 0 14px 34px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.1);
+}
+
+.zuno-featured-track:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .zuno-featured-track:hover {
+    border-color: color-mix(in srgb, var(--zuno-accent) 48%, rgba(255,255,255,0.2));
+    box-shadow: 0 18px 42px rgba(0,0,0,0.3), 0 0 28px color-mix(in srgb, var(--zuno-accent) 12%, transparent);
+  }
+}
+
+@keyframes zuno-ambient-drift {
+  from { transform: translate3d(0, 0, 0) scale(0.94); }
+  to { transform: translate3d(-18px, 16px, 0) scale(1.08); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zuno-home-hero-glow { animation: none !important; }
+}
+
+
+.zuno-search-surface {
+  background: linear-gradient(135deg, rgba(255,255,255,0.075), rgba(255,255,255,0.025));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.065), 0 10px 30px rgba(0,0,0,0.12);
+  backdrop-filter: blur(22px);
+}
+
+.zuno-genre-tile {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 12px 28px rgba(0,0,0,0.13);
+  transition: transform 260ms cubic-bezier(0.2,0.8,0.2,1), box-shadow 260ms ease, filter 260ms ease;
+}
+
+.zuno-genre-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(125deg, rgba(255,255,255,0.13), transparent 38%, transparent 72%, rgba(255,255,255,0.04));
+  opacity: 0.75;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .zuno-genre-tile:hover {
+    transform: translateY(-3px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 18px 36px rgba(0,0,0,0.22);
+    filter: saturate(1.08);
+  }
+}
+
+.zuno-recommendation-hero {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.11), 0 16px 38px rgba(0,0,0,0.2);
+  backdrop-filter: blur(24px);
+}
+
+.zuno-fullscreen-player {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.045), transparent 48%),
+    #07090e;
+}
+
+.zuno-fullscreen-player [role="dialog"] {
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zuno-genre-tile { transition: none !important; }
+}
+
+
+/* Library: quieter glass surfaces that keep dense music lists easy to scan. */
+.zuno-library-search {
+  background: linear-gradient(135deg, rgba(255,255,255,0.98), rgba(247,249,252,0.92));
+  border-color: rgba(15,23,42,0.1);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 12px 28px rgba(15,23,42,0.06);
+  backdrop-filter: blur(20px);
+}
+
+.dark .zuno-library-search {
+  background: linear-gradient(135deg, rgba(255,255,255,0.075), rgba(255,255,255,0.025));
+  border-color: rgba(255,255,255,0.12);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 12px 28px rgba(0,0,0,0.12);
+}
+
+.zuno-library-card {
+  background: linear-gradient(145deg, rgba(255,255,255,0.98), rgba(247,249,252,0.92));
+  border-color: rgba(15,23,42,0.09);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 12px 30px rgba(15,23,42,0.07);
+}
+
+.dark .zuno-library-card {
+  background: linear-gradient(145deg, rgba(255,255,255,0.075), rgba(255,255,255,0.02));
+  border-color: rgba(255,255,255,0.1);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 12px 30px rgba(0,0,0,0.14);
+}
+
+.zuno-library-row {
+  border: 1px solid transparent;
+  transition: background-color 220ms ease, border-color 220ms ease, transform 220ms ease;
+}
+
+.dark .zuno-library-row {
+  background: linear-gradient(100deg, rgba(255,255,255,0.035), rgba(255,255,255,0.012));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .zuno-library-row:hover {
+    border-color: rgba(255,255,255,0.09);
+    transform: translateX(2px);
+  }
+  .zuno-library-card:hover {
+    border-color: color-mix(in srgb, var(--zuno-accent) 34%, rgba(255,255,255,0.16));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 18px 38px rgba(0,0,0,0.22);
+  }
+}
+
+/* Full-screen player: respect system insets and make the artwork feel dimensional. */
+.zuno-player-shell {
+  min-height: 100svh;
+  padding-top: max(1.25rem, env(safe-area-inset-top));
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+}
+
+.zuno-player-artwork {
+  transform-style: preserve-3d;
+  filter: drop-shadow(0 24px 38px rgba(0,0,0,0.34));
+}
+
+.zuno-player-artwork > img {
+  border: 1px solid rgba(255,255,255,0.13);
+  box-shadow: 0 26px 64px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.12);
+}
+
+.zuno-player-lyrics {
+  background:
+    linear-gradient(145deg, rgba(255,255,255,0.07), rgba(255,255,255,0.018)),
+    rgba(0,0,0,0.28);
+  border-color: rgba(255,255,255,0.13);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 18px 44px rgba(0,0,0,0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zuno-library-row,
+  .zuno-library-card {
+    transition: none !important;
+    transform: none !important;
+  }
+}

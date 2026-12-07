@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Map;
 
 public final class ZunoPlaybackService extends MediaSessionService {
@@ -43,6 +45,10 @@ public final class ZunoPlaybackService extends MediaSessionService {
     private MediaSession mediaSession;
     private String playerUserAgent;
     private String playerHeadersKey;
+    private final Set<String> attemptedStreamRecoveries = new LinkedHashSet<>();
+    private boolean streamRecoveryInProgress;
+    private long streamRecoveryGeneration = 0L;
+    private String lastObservedMediaId = "";
 
     @Override
     public void onCreate() {
@@ -88,6 +94,21 @@ public final class ZunoPlaybackService extends MediaSessionService {
                     + (error.getMessage() == null ? "" : ": " + error.getMessage());
                 lastPlaybackError = message;
                 Log.e("ZunoPlaybackService", "Media3 could not play the resolved audio stream", error);
+                recoverYoutubeStream(error);
+            }
+
+            @Override
+            public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+                String mediaId = mediaItem == null ? "" : mediaItem.mediaId;
+                if (!mediaId.equals(lastObservedMediaId)) {
+                    // A new track supersedes any in-flight recovery for the old one.
+                    if (streamRecoveryInProgress) {
+                        streamRecoveryGeneration++;
+                        streamRecoveryInProgress = false;
+                    }
+                    attemptedStreamRecoveries.remove(mediaId);
+                    lastObservedMediaId = mediaId;
+                }
             }
 
             @Override
@@ -111,6 +132,79 @@ public final class ZunoPlaybackService extends MediaSessionService {
         // media notification and foreground-service promotion.
         playerUserAgent = selectedUserAgent;
         playerHeadersKey = selectedHeadersKey;
+    }
+
+    /**
+     * Refresh a rejected YouTube URL once for the current queue item. ArchiveTune
+     * uses the same recovery principle: preserve the queue and playback position,
+     * invalidate stale stream data, then retry only the affected media item.
+     */
+    private void recoverYoutubeStream(PlaybackException error) {
+        if (player == null || streamRecoveryInProgress) return;
+        MediaItem failedItem = player.getCurrentMediaItem();
+        if (failedItem == null) return;
+
+        String mediaId = failedItem.mediaId;
+        String prefix = "youtube-music-";
+        if (mediaId == null || !mediaId.startsWith(prefix)) return;
+
+        String videoId = mediaId.substring(prefix.length());
+        if (!videoId.matches("[A-Za-z0-9_-]{11}")) return;
+
+        String errorCode = error.getErrorCodeName();
+        if (errorCode == null || !errorCode.startsWith("ERROR_CODE_IO_")) return;
+        if (!attemptedStreamRecoveries.add(mediaId)) return;
+
+        while (attemptedStreamRecoveries.size() > 24) {
+            String oldest = attemptedStreamRecoveries.iterator().next();
+            attemptedStreamRecoveries.remove(oldest);
+        }
+
+        if (player.getCurrentMediaItemIndex() < 0) return;
+        final long resumePositionMs = Math.max(0L, player.getCurrentPosition());
+        final boolean shouldResume = player.getPlayWhenReady();
+        final long recoveryGeneration = ++streamRecoveryGeneration;
+        streamRecoveryInProgress = true;
+
+        Log.w("ZunoPlaybackService", "Refreshing a failed YouTube stream for " + mediaId
+            + " after " + errorCode);
+
+        ZunoYoutubeResolver.resolve(this, videoId, (payload, resolveError) -> {
+            if (recoveryGeneration != streamRecoveryGeneration) return;
+            streamRecoveryInProgress = false;
+            if (player == null) return;
+            int currentIndex = player.getCurrentMediaItemIndex();
+            if (currentIndex < 0 || currentIndex >= player.getMediaItemCount()) return;
+            MediaItem current = player.getCurrentMediaItem();
+            if (current == null || !mediaId.equals(current.mediaId)) return;
+
+            if (resolveError != null || payload == null) {
+                lastPlaybackError = "Ses bağlantısı yenilenemedi: "
+                    + (resolveError == null ? "Bilinmeyen çözümleme hatası." : resolveError);
+                Log.w("ZunoPlaybackService", lastPlaybackError);
+                return;
+            }
+
+            String refreshedUrl = payload.optString("url", "");
+            if (!isAllowedMediaUri(refreshedUrl)) {
+                lastPlaybackError = "YouTube geçerli bir yenilenmiş ses bağlantısı döndürmedi.";
+                return;
+            }
+
+            MediaItem refreshedItem = new MediaItem.Builder()
+                .setMediaId(mediaId)
+                .setUri(Uri.parse(refreshedUrl))
+                .setCustomCacheKey(mediaId + "-refresh-" + System.currentTimeMillis())
+                .setMediaMetadata(current.mediaMetadata)
+                .build();
+
+            player.replaceMediaItem(currentIndex, refreshedItem);
+            player.seekTo(currentIndex, resumePositionMs);
+            player.prepare();
+            if (shouldResume && player.getPlayWhenReady()) {
+                player.play();
+            }
+        });
     }
 
     private static Map<String, String> parseRequestHeaders(String rawHeaders) {
@@ -213,6 +307,9 @@ public final class ZunoPlaybackService extends MediaSessionService {
             if (intent != null) {
                 String action = intent.getAction();
                 if (ACTION_PLAY.equals(action)) {
+                    attemptedStreamRecoveries.clear();
+                    streamRecoveryGeneration++;
+                    streamRecoveryInProgress = false;
                     String url = intent.getStringExtra("url");
                     if (isAllowedMediaUri(url)) {
                         ensurePlayer(intent.getStringExtra("userAgent"), intent.getStringExtra("requestHeaders"));
@@ -252,6 +349,9 @@ public final class ZunoPlaybackService extends MediaSessionService {
                 } else if (ACTION_RESUME.equals(action)) {
                     if (player != null) player.play();
                 } else if (ACTION_STOP.equals(action)) {
+                    attemptedStreamRecoveries.clear();
+                    streamRecoveryGeneration++;
+                    streamRecoveryInProgress = false;
                     if (player != null) {
                         player.stop();
                         player.clearMediaItems();
