@@ -243,7 +243,7 @@ details[open] > :not(summary) {
     var(--zuno-bg);
 }
 
-.zuno-home-hero {
+.dark .zuno-home-hero {
   isolation: isolate;
   background:
     linear-gradient(125deg, rgba(255,255,255,0.075), rgba(255,255,255,0.018) 42%, rgba(255,255,255,0.035)),
@@ -253,6 +253,16 @@ details[open] > :not(summary) {
     0 22px 70px rgba(0,0,0,0.22),
     inset 0 1px 0 rgba(255,255,255,0.09),
     inset 0 -1px 0 rgba(255,255,255,0.025);
+}
+
+html:not(.dark) .zuno-home-hero {
+  isolation: isolate;
+  color: #111827;
+  background:
+    linear-gradient(125deg, rgba(255,255,255,0.96), rgba(246,248,252,0.9)),
+    linear-gradient(145deg, color-mix(in srgb, var(--zuno-accent) 7%, #ffffff), #f2f5fa);
+  border-color: rgba(15,23,42,0.09);
+  box-shadow: 0 18px 48px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.95);
 }
 
 .zuno-home-hero::before {
@@ -275,10 +285,16 @@ details[open] > :not(summary) {
 }
 
 .zuno-featured-track {
+  background: linear-gradient(135deg, rgba(255,255,255,0.92), rgba(248,250,253,0.78));
+  border-color: rgba(15,23,42,0.1);
+  box-shadow: 0 14px 34px rgba(15,23,42,0.1), inset 0 1px 0 rgba(255,255,255,0.95);
+  transition: transform 260ms cubic-bezier(0.2,0.8,0.2,1), border-color 260ms ease, box-shadow 260ms ease;
+}
+
+.dark .zuno-featured-track {
   background: linear-gradient(135deg, rgba(255,255,255,0.105), rgba(255,255,255,0.035));
   border-color: rgba(255,255,255,0.15);
   box-shadow: 0 14px 34px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.1);
-  transition: transform 260ms cubic-bezier(0.2,0.8,0.2,1), border-color 260ms ease, box-shadow 260ms ease;
 }
 
 .zuno-featured-track:active {
@@ -352,13 +368,25 @@ details[open] > :not(summary) {
 
 /* Library: quieter glass surfaces that keep dense music lists easy to scan. */
 .zuno-library-search {
-  background: linear-gradient(135deg, rgba(255,255,255,0.075), rgba(255,255,255,0.025));
-  border-color: rgba(255,255,255,0.12);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 12px 28px rgba(0,0,0,0.12);
+  background: linear-gradient(135deg, rgba(255,255,255,0.98), rgba(247,249,252,0.92));
+  border-color: rgba(15,23,42,0.1);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 12px 28px rgba(15,23,42,0.06);
   backdrop-filter: blur(20px);
 }
 
+.dark .zuno-library-search {
+  background: linear-gradient(135deg, rgba(255,255,255,0.075), rgba(255,255,255,0.025));
+  border-color: rgba(255,255,255,0.12);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 12px 28px rgba(0,0,0,0.12);
+}
+
 .zuno-library-card {
+  background: linear-gradient(145deg, rgba(255,255,255,0.98), rgba(247,249,252,0.92));
+  border-color: rgba(15,23,42,0.09);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 12px 30px rgba(15,23,42,0.07);
+}
+
+.dark .zuno-library-card {
   background: linear-gradient(145deg, rgba(255,255,255,0.075), rgba(255,255,255,0.02));
   border-color: rgba(255,255,255,0.1);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 12px 30px rgba(0,0,0,0.14);
