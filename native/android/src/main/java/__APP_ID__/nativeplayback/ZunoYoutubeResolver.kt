@@ -110,7 +110,8 @@ object ZunoYoutubeResolver {
                         if (!response.isSuccessful) return@use null
                         val html = response.body?.string().orEmpty()
                         val patterns = listOf(
-                            Regex("""(?:"|\\\\")VISITOR_DATA(?:"|\\\\")\\s*:\\s*(?:"|\\\\")([^"\\\\]+)"""),
+                            Regex(""""VISITOR_DATA"\\s*:\\s*"([^"]+)""""),
+                            Regex("""\\"VISITOR_DATA\\":\\"([^\\"]+)"""),
                             Regex(""""visitorData"\\s*:\\s*"([^"]+)""""),
                         )
                         patterns.firstNotNullOfOrNull { pattern ->
@@ -132,6 +133,7 @@ object ZunoYoutubeResolver {
     }
 
     private suspend fun resolvePayload(context: Context, videoId: String): JSONObject {
+        val activeResolver = getResolver(context)
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val visitorData = getVisitorData(context)
         val poTokens = visitorData?.let { binding ->
@@ -141,7 +143,7 @@ object ZunoYoutubeResolver {
                 }
                 .getOrNull()
         }
-        val stream = getResolver(context).resolve(
+        val stream = activeResolver.resolve(
             request = YoutubeiStreamRequest(
                 mediaId = videoId,
                 quality = YoutubeiAudioQuality.HIGHEST,
