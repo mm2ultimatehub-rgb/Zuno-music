@@ -2056,6 +2056,7 @@ export default function App() {
 
           {/* Main Scrollable View */}
           <main className="flex-1 px-4 pt-5 pb-44 sm:px-6 lg:pb-10">
+            <div key={settingsOpen ? 'settings' : activeTab} className="zuno-view-enter">
             {settingsOpen ? (
               <SettingsView
                 settings={settings}
@@ -2123,6 +2124,7 @@ export default function App() {
                 remoteLoading={youtubeMusicLoading}
                 remoteError={youtubeMusicError}
                 favoriteIds={favorites}
+                recentTrackIds={recentIds}
                 query={searchQuery}
                 onQueryChange={(query) => {
                   setSearchQuery(query);
@@ -2304,6 +2306,7 @@ export default function App() {
                 darkMode={darkMode}
               />
             )}
+            </div>
           </main>
         </div>
 
