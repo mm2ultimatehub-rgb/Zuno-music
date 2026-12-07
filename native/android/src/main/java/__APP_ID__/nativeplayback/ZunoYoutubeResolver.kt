@@ -4,9 +4,11 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -114,6 +116,34 @@ object ZunoYoutubeResolver {
             .put("contentLength", stream.contentLength)
     }
 
+    /**
+     * YouTube stream URLs and player sessions are short-lived. If a resolution
+     * fails, invalidate the cached player session and make one clean foreground
+     * attempt instead of surfacing a transient failure immediately.
+     */
+    private suspend fun resolveWithRecovery(context: Context, videoId: String): JSONObject {
+        var lastFailure: Exception? = null
+        repeat(2) { attempt ->
+            try {
+                return resolvePayload(context, videoId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                lastFailure = failure
+                if (attempt == 0) {
+                    Log.w(TAG, "Stream resolution failed; refreshing YouTube resolver session for $videoId", failure)
+                    try {
+                        getResolver(context).invalidateSessions()
+                    } catch (refreshFailure: Exception) {
+                        failure.addSuppressed(refreshFailure)
+                    }
+                    delay(300L)
+                }
+            }
+        }
+        throw lastFailure ?: IllegalStateException("YouTube Music ses akışı çözümlenemedi.")
+    }
+
     @JvmStatic
     fun resolve(context: Context, videoId: String, callback: Callback) {
         val normalizedId = try {
@@ -126,7 +156,7 @@ object ZunoYoutubeResolver {
         scope.launch {
             try {
                 val result = withTimeout(RESOLVE_TIMEOUT_MS) {
-                    resolveMutex.withLock { resolvePayload(context, normalizedId) }
+                    resolveMutex.withLock { resolveWithRecovery(context, normalizedId) }
                 }
                 withContext(Dispatchers.Main) {
                     callback.onResolved(result, null)
@@ -151,7 +181,7 @@ object ZunoYoutubeResolver {
         val normalizedId = validateVideoId(videoId)
         return runBlocking(Dispatchers.IO) {
             withTimeout(RESOLVE_TIMEOUT_MS) {
-                resolveMutex.withLock { resolvePayload(context, normalizedId) }
+                resolveMutex.withLock { resolveWithRecovery(context, normalizedId) }
             }
         }
     }
