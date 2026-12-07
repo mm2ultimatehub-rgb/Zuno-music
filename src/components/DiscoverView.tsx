@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from '../utils/i18n';
 import { ArtworkImage } from './ArtworkImage';
-import { AudioLines, Clock, Compass, Disc3, Drum, Globe2, Guitar, Mic2, Play, Radio, Search, Sparkles, Sun, Trash2, Waves, X } from 'lucide-react';
+import { AudioLines, Clock, Compass, Disc3, Drum, Globe2, Guitar, Play, Radio, Search, Sparkles, Sun, Trash2, Waves, X } from 'lucide-react';
 import type {
   Album,
   Artist,
