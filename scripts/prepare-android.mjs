@@ -455,6 +455,7 @@ for (const filename of nativeJavaTemplateFiles) {
 const nativeKotlinTemplateFiles = [
   'ZunoYoutubeResolver.kt',
   'potoken/BotGuardTokenGenerator.kt',
+  'potoken/ChallengeParser.kt',
   'potoken/BotGuardHttp.kt',
   'potoken/PoTokenResult.kt',
   'potoken/PoTokenException.kt',
