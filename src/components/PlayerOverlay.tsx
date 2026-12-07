@@ -446,7 +446,7 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
         }}
       />
 
-      <div className="relative z-10 mx-auto flex min-h-full w-full max-w-2xl flex-col justify-between px-5 py-5 sm:px-8 sm:py-7">
+      <div className="zuno-player-shell relative z-10 mx-auto flex min-h-full w-full max-w-2xl flex-col justify-between px-5 py-5 sm:px-8 sm:py-7">
         {/* Top bar */}
         <div className="flex items-center justify-between gap-3">
           <button
@@ -587,7 +587,7 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
                 setCoverOffset(0);
               }}
               style={{ transform: `translateX(${coverOffset}px)` }}
-              className="relative w-full max-w-[320px] sm:max-w-[360px] aspect-square transition-transform duration-200 touch-pan-y cursor-grab active:cursor-grabbing"
+              className="zuno-player-artwork relative w-full max-w-[320px] sm:max-w-[360px] aspect-square transition-transform duration-200 touch-pan-y cursor-grab active:cursor-grabbing"
             >
               <div
                 aria-hidden="true"
@@ -607,7 +607,7 @@ const coverSwipeRef = useRef<{ active: boolean; startX: number; lastX: number }>
             </div>
           </div>
         ) : centerMode === 'lyrics' ? (
-          <div className="my-4 flex min-h-[260px] flex-1 flex-col rounded-3xl border border-white/10 bg-black/35 p-5 text-center backdrop-blur-xl zuno-player-panel-enter">
+          <div className="zuno-player-lyrics my-4 flex min-h-[260px] flex-1 flex-col rounded-3xl border border-white/10 bg-black/35 p-5 text-center backdrop-blur-xl zuno-player-panel-enter">
             <div className="mb-4 flex items-center justify-center gap-2 text-white/70">
               <Mic2 className="h-5 w-5" />
               <h2 className="font-display text-base font-semibold">{tr("Şarkı Sözleri")}</h2>
