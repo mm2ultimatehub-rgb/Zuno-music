@@ -233,3 +233,70 @@ details[open] > :not(summary) {
     transition: none !important;
   }
 }
+
+
+/* ZUNO signature visual layer — dark liquid glass, soft depth and restrained motion. */
+.dark body {
+  background:
+    radial-gradient(ellipse at 12% -8%, color-mix(in srgb, var(--zuno-accent) 15%, transparent), transparent 38rem),
+    radial-gradient(ellipse at 100% 24%, rgba(42, 78, 112, 0.12), transparent 34rem),
+    var(--zuno-bg);
+}
+
+.zuno-home-hero {
+  isolation: isolate;
+  background:
+    linear-gradient(125deg, rgba(255,255,255,0.075), rgba(255,255,255,0.018) 42%, rgba(255,255,255,0.035)),
+    linear-gradient(145deg, color-mix(in srgb, var(--zuno-accent) 12%, #11151e), #0b1018 68%, #11151e);
+  border-color: rgba(255,255,255,0.105);
+  box-shadow:
+    0 22px 70px rgba(0,0,0,0.22),
+    inset 0 1px 0 rgba(255,255,255,0.09),
+    inset 0 -1px 0 rgba(255,255,255,0.025);
+}
+
+.zuno-home-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(115deg, rgba(255,255,255,0.075), transparent 28%, transparent 72%, rgba(255,255,255,0.035));
+  opacity: 0.7;
+  mask-image: linear-gradient(#000, transparent 78%);
+}
+
+.zuno-home-hero-glow {
+  width: 19rem;
+  height: 19rem;
+  opacity: 0.2;
+  filter: blur(64px);
+  animation: zuno-ambient-drift 12s ease-in-out infinite alternate;
+}
+
+.zuno-featured-track {
+  background: linear-gradient(135deg, rgba(255,255,255,0.105), rgba(255,255,255,0.035));
+  border-color: rgba(255,255,255,0.15);
+  box-shadow: 0 14px 34px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.1);
+  transition: transform 260ms cubic-bezier(0.2,0.8,0.2,1), border-color 260ms ease, box-shadow 260ms ease;
+}
+
+.zuno-featured-track:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .zuno-featured-track:hover {
+    border-color: color-mix(in srgb, var(--zuno-accent) 48%, rgba(255,255,255,0.2));
+    box-shadow: 0 18px 42px rgba(0,0,0,0.3), 0 0 28px color-mix(in srgb, var(--zuno-accent) 12%, transparent);
+  }
+}
+
+@keyframes zuno-ambient-drift {
+  from { transform: translate3d(0, 0, 0) scale(0.94); }
+  to { transform: translate3d(-18px, 16px, 0) scale(1.08); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zuno-home-hero-glow { animation: none !important; }
+}
