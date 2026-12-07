@@ -953,13 +953,11 @@ export default function App() {
       const tappedIndex = Math.max(0, videoQueue.findIndex((item) => item.id === track.id));
       // Keep the original order so Android's MediaSession has both Previous
       // and Next tracks around the selected item. Keep a small window around it.
-      // Keep the native MediaSession queue intentionally small and fresh:
-      // one previous item, the selected song, and up to two next tracks.
-      // The app-level queue still retains the complete catalog order.
-      const nativeQueueSource = videoQueue.slice(
-        Math.max(0, tappedIndex - 1),
-        Math.min(videoQueue.length, tappedIndex + 3),
-      );
+      // Keep a bounded native queue around the selected song for continuous
+      // background playback. If a URL expires before its turn, Media3 recovery
+      // resolves a fresh stream for that current item without dropping the queue.
+      const nativeQueueWindowStart = Math.max(0, Math.min(tappedIndex - 1, videoQueue.length - 12));
+      const nativeQueueSource = videoQueue.slice(nativeQueueWindowStart, nativeQueueWindowStart + 12);
       setQueue(videoQueue.map((item) => item.id));
       setYoutubeMusicQueue(videoQueue);
       setYoutubeMusicQueueIndex(tappedIndex);
