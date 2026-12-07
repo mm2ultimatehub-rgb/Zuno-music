@@ -226,7 +226,7 @@ const fallbackResolveHelper = `async function resolveWithClients(youtube, reques
       const kind = failureKind(error);
       const httpStatus = httpStatusOf(error);
       const retryableHttp = kind === "HTTP" && [400, 403, 429, 500, 503].includes(httpStatus);
-      const retryable = kind === "NO_FORMAT" || kind === "DECIPHER" || retryableHttp;
+      const retryable = kind === "NO_FORMAT" || kind === "DECIPHER" || kind === "PO_TOKEN" || kind === "UNAVAILABLE" || retryableHttp;
       if (!retryable) throw error;
       if (!primaryFailure) {
         primaryFailure = error;
