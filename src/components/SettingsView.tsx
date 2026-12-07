@@ -230,7 +230,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         >
           <div className="mb-3 flex items-center justify-between gap-3">
             <span className="text-[10px] font-semibold uppercase tracking-[0.16em] opacity-55">{tr('Canlı önizleme')}</span>
-            <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}>{tr(settings.theme === 'light' ? 'Açık tema' : 'Koyu tema')}</span>
+            <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}>{tr(darkMode ? 'Koyu tema' : 'Açık tema')}</span>
           </div>
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ backgroundColor: settings.accentColor, color: '#0b0e16' }}>
