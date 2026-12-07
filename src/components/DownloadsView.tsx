@@ -43,7 +43,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
     .filter((track): track is Track => Boolean(track));
   const filteredDownloads = downloads.filter((item) => {
     if (filter === 'completed') return item.status === 'completed';
-    if (filter === 'active') return item.status === 'downloading' || item.status === 'queued' || item.status === 'paused';
+    if (filter === 'active') return item.status === 'downloading' || item.status === 'queued';
     if (filter === 'issues') return item.status === 'error';
     return true;
   });
