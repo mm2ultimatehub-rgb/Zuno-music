@@ -1007,7 +1007,11 @@ export default function App() {
           setNativePlaybackActive(false);
           setIsPlaying(false);
           nativePlaybackStartedAtRef.current = 0;
-          showToast(error instanceof Error ? error.message : 'Çevrim içi ses akışı açılamadı.');
+          const detail = error instanceof Error ? error.message : 'Çevrim içi ses akışı açılamadı.';
+          // Keep the song playable when a transient native stream failure survives
+          // the resolver retry: fall back to the in-app official YouTube player.
+          setSelectedYoutubeVideo(youtubeVideoFromTrack(track));
+          showToast('Arka plan akışı açılamadı; uygulama içi YouTube oynatıcısına geçiliyor. ' + detail);
           return;
         }
 
