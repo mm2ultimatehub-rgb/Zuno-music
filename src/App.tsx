@@ -2301,7 +2301,7 @@ export default function App() {
                   setDownloads((previous) => previous.filter((download) => download.id !== dlId));
                   showToast('İndirme kaydı kaldırıldı');
                 }}
-                onPlayTrack={(tr) => handlePlayTrack(tr)}
+                onPlayTrack={(track, contextIds) => handlePlayTrack(track, contextIds)}
                 accentColor={settings.accentColor}
                 darkMode={darkMode}
               />
