@@ -125,7 +125,7 @@ if (keystorePath) {
     + gradle.slice(releaseBlock.open + 1);
 }
 
-const dependenciesBlock = locateBlock(gradle, /\\bdependencies\\s*\\{/);
+const dependenciesBlock = locateBlock(gradle, /\bdependencies\s*\{/);
 if (!dependenciesBlock) throw new Error('Could not locate Android dependencies block.');
 let extraDependencies = '';
 if (!gradle.includes('androidx.media3:media3-exoplayer')) {
