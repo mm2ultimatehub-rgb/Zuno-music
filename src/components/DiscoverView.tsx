@@ -108,19 +108,31 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     const recentSet = new Set(recentTrackIds);
     const artistWeights = new Map<string, number>();
     const albumWeights = new Map<string, number>();
+    const favoriteArtists = new Set<string>();
+    const recentArtists = new Set<string>();
+    const favoriteAlbums = new Set<string>();
+    const recentAlbums = new Set<string>();
 
     favoriteIds.forEach((id) => {
       const track = trackById.get(id);
       if (!track) return;
+      favoriteArtists.add(track.artist);
       artistWeights.set(track.artist, (artistWeights.get(track.artist) || 0) + 4);
-      if (track.albumId) albumWeights.set(track.albumId, (albumWeights.get(track.albumId) || 0) + 2);
+      if (track.albumId) {
+        favoriteAlbums.add(track.albumId);
+        albumWeights.set(track.albumId, (albumWeights.get(track.albumId) || 0) + 2);
+      }
     });
     recentTrackIds.slice(0, 12).forEach((id, index) => {
       const track = trackById.get(id);
       if (!track) return;
       const weight = Math.max(1, 3 - index * 0.15);
+      recentArtists.add(track.artist);
       artistWeights.set(track.artist, (artistWeights.get(track.artist) || 0) + weight);
-      if (track.albumId) albumWeights.set(track.albumId, (albumWeights.get(track.albumId) || 0) + weight * 0.65);
+      if (track.albumId) {
+        recentAlbums.add(track.albumId);
+        albumWeights.set(track.albumId, (albumWeights.get(track.albumId) || 0) + weight * 0.65);
+      }
     });
 
     const hasListeningContext = artistWeights.size > 0 || albumWeights.size > 0;
@@ -133,13 +145,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           track,
           index,
           score: artistScore * 1.5 + albumScore,
-          reason: artistScore > 0
+          reason: favoriteArtists.has(track.artist)
             ? 'Favori sanatçılarından'
-            : albumScore > 0
-              ? 'Sevdiğin albüme yakın'
-              : hasListeningContext
-                ? 'Yeni bir keşif'
-                : 'ZUNO seçkisi',
+            : recentArtists.has(track.artist)
+              ? 'Dinlediğin sanatçılardan'
+              : track.albumId && favoriteAlbums.has(track.albumId)
+                ? 'Sevdiğin albüme yakın'
+                : track.albumId && recentAlbums.has(track.albumId)
+                  ? 'Son dinlediklerine yakın'
+                  : hasListeningContext
+                    ? 'Yeni bir keşif'
+                    : 'ZUNO seçkisi',
         };
       })
       .sort((a, b) => b.score - a.score || a.index - b.index);
@@ -162,6 +178,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           reason: hasListeningContext ? 'Dinlemeye devam et' : 'ZUNO seçkisi',
         }));
   }, [playableTracks, favoriteIds, recentTrackIds]);
+
+  const hasRecommendationContext = favoriteIds.some((id) => playableTracks.some((track) => track.id === id))
+    || recentTrackIds.some((id) => playableTracks.some((track) => track.id === id));
 
   const filteredTracks = filterTracksByQueryAndCategory(playableTracks, query, category);
   const filteredAlbums = albums.filter(
@@ -351,8 +370,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   <Sparkles className="h-5 w-5" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[10px] font-semibold uppercase tracking-[0.16em] opacity-55">{tr('Sana özel karışım')}</span>
-                  <span className="mt-0.5 block truncate text-sm font-bold">{tr('Dinleme zevkine göre hazırlandı')}</span>
+                  <span className="block text-[10px] font-semibold uppercase tracking-[0.16em] opacity-55">{tr(hasRecommendationContext ? 'Sana özel karışım' : 'ZUNO seçkisi')}</span>
+                  <span className="mt-0.5 block truncate text-sm font-bold">{tr(hasRecommendationContext ? 'Dinleme zevkine göre hazırlandı' : 'Katalogdan senin için seçtik')}</span>
                   <span className="mt-0.5 block text-xs opacity-60">{recommendations.length} {tr('parça')}</span>
                 </span>
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: accentColor, color: '#071012' }}>
