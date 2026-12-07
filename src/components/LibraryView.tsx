@@ -147,7 +147,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 key={track.id}
                 type="button"
                 onClick={() => onPlayTrack(track, items.map((t) => t.id))}
-                className={`group flex flex-col rounded-2xl border p-2.5 text-left transition-all ${cardSurface}`}
+                className={`zuno-library-card group flex flex-col rounded-2xl border p-2.5 text-left transition-all ${cardSurface}`}
               >
                 <div className="relative mb-2 aspect-square w-full overflow-hidden rounded-xl bg-slate-900">
                   <ArtworkImage
@@ -181,7 +181,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           return (
             <div
               key={track.id}
-              className={`flex items-center justify-between gap-3 rounded-xl px-2 py-2.5 transition-colors ${
+              className={`zuno-library-row flex items-center justify-between gap-3 rounded-xl px-2 py-2.5 transition-colors ${
                 darkMode ? 'hover:bg-white/[0.04]' : 'hover:bg-slate-900/[0.03]'
               }`}
             >
@@ -254,7 +254,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="zuno-library-root space-y-6 pb-8">
       {/* Sub-navigation FlowingTabs */}
       <div className="overflow-x-auto no-scrollbar pb-1">
         <FlowingTabs
@@ -276,7 +276,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {/* Controls Bar: Search, Sort, View Mode */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
-          className={`flex flex-1 min-w-[200px] items-center gap-2 rounded-xl border px-3 py-2 ${
+          className={`zuno-library-search flex flex-1 min-w-[200px] items-center gap-2 rounded-xl border px-3 py-2 ${
             darkMode ? 'border-white/10 bg-[#11151e]' : 'border-slate-200 bg-white'
           }`}
         >
