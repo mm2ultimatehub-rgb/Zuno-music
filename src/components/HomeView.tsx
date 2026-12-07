@@ -132,7 +132,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <div className="space-y-8 pb-6">
       {/* Compact Welcome Hero Banner */}
       <section
-        className={`relative overflow-hidden rounded-3xl border p-5 sm:p-7 ${
+        className={`zuno-home-hero relative overflow-hidden rounded-[30px] border p-5 sm:p-7 ${
           darkMode
             ? 'border-white/[0.08] bg-[#11151e]'
             : 'border-slate-200 bg-white shadow-sm'
@@ -140,10 +140,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full blur-3xl opacity-25"
+          className="zuno-home-hero-glow pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full blur-3xl opacity-25"
           style={{ backgroundColor: accentColor }}
         />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-2 max-w-xl">
             <p className="text-xs font-medium tracking-wide opacity-65">
               {tr('Kişisel Ses Alanın · Akışkan Deneyim')}
@@ -190,7 +190,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => onPlayTrack(featured, playableTracks.map((track) => track.id))}
             aria-label={`${featured.title} parçasını oynat`}
-            className="group relative flex items-center gap-3.5 rounded-2xl border border-white/10 bg-black/25 p-2.5 pr-4 text-left backdrop-blur-md transition-transform hover:scale-[1.01] sm:w-64 shrink-0"
+            className="zuno-featured-track group relative flex items-center gap-3.5 rounded-[22px] border border-white/10 bg-black/25 p-2.5 pr-4 text-left backdrop-blur-md transition-transform hover:scale-[1.01] sm:w-64 shrink-0"
           >
             <ArtworkImage
               src={featured.coverUrl}
