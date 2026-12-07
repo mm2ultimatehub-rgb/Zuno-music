@@ -113,8 +113,14 @@ function loadInitialState(): PersistedState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const savedSettings = parsed.settings || {};
       return {
-        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+        settings: {
+          ...DEFAULT_SETTINGS,
+          ...savedSettings,
+          knobShape: savedSettings.knobShape === 'sun' ? 'sun' : 'sq',
+          tabStyle: savedSettings.tabStyle === 'line' ? 'line' : 'pill',
+        },
         favorites: Array.isArray(parsed.favorites)
           ? parsed.favorites.filter((id) => !/^tr-\d+$/.test(id))
           : [],
